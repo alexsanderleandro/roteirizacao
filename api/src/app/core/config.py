@@ -1,0 +1,43 @@
+"""Configuracao da aplicacao a partir de variaveis de ambiente (.env)."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    # Banco central
+    database_url: str = Field(..., alias="DATABASE_URL")
+    migration_database_url: str = Field(..., alias="MIGRATION_DATABASE_URL")
+
+    # Auth / JWT
+    jwt_secret: str = Field("change-me", alias="JWT_SECRET")
+    jwt_algorithm: str = Field("HS256", alias="JWT_ALGORITHM")
+    access_token_expire_minutes: int = Field(60, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
+    refresh_token_expire_days: int = Field(30, alias="REFRESH_TOKEN_EXPIRE_DAYS")
+
+    # App
+    app_env: str = Field("dev", alias="APP_ENV")
+    log_level: str = Field("INFO", alias="LOG_LEVEL")
+    cors_origins: str = Field("http://localhost", alias="CORS_ORIGINS")
+
+    # Servicos de geo (Fase 4)
+    osrm_base_url: str = Field("http://localhost:5000", alias="OSRM_BASE_URL")
+    nominatim_base_url: str = Field("http://localhost:8080", alias="NOMINATIM_BASE_URL")
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Settings em cache — uma instancia por processo."""
+    return Settings()  # type: ignore[call-arg]

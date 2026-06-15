@@ -1,0 +1,21 @@
+{
+  "folders": [
+    { "name": "Roteirizacao (raiz)", "path": "." },
+    { "name": "Desktop (Kivy)", "path": "desktop" },
+    { "name": "API (FastAPI)", "path": "api" },
+    { "name": "Mobile (Flutter)", "path": "mobile" },
+    { "name": "Docs", "path": "docs" },
+    { "name": "Infra", "path": "infra" },
+
+    { "name": "[ref] CSCollectLicence", "path": "../CSCollectLicence" },
+    { "name": "[ref] CSCollectManager", "path": "../CSCollectManager" }
+  ],
+  "settings": {
+    "python.analysis.typeCheckingMode": "basic",
+    "files.exclude": {
+      "**/__pycache__": true,
+      "**/.pytest_cache": true,
+      "**/.mypy_cache": true
+    }
+  }
+}
