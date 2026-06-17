@@ -9,9 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     api_base_url: str = Field("http://127.0.0.1:8000", alias="API_BASE_URL")
     license_key_path: str = Field("./licenca.key", alias="LICENSE_KEY_PATH")

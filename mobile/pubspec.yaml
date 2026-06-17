@@ -1,0 +1,32 @@
+name: roteirizacao_mobile
+description: App do motorista — recebe rota, registra status e envia GPS em tempo real.
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_map: ^7.0.0
+  latlong2: ^0.9.1
+  geolocator: ^12.0.0
+  dio: ^5.4.0
+  web_socket_channel: ^3.0.0
+  flutter_riverpod: ^2.5.0
+  freezed_annotation: ^2.4.0
+  json_annotation: ^4.9.0
+  flutter_secure_storage: ^9.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  build_runner: ^2.4.0
+  freezed: ^2.5.0
+  json_serializable: ^6.8.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,36 @@
+# Infra de desenvolvimento. Em producao o banco e o Neon (serverless).
+# Use este Postgres+PostGIS local como alternativa para dev/teste offline.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: roteirizacao_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-roteirizacao_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-troque}
+      POSTGRES_DB: ${POSTGRES_DB:-roteirizacao}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      # Aplica o schema automaticamente na 1a inicializacao do volume.
+      - ./sql/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-roteirizacao_app} -d ${POSTGRES_DB:-roteirizacao}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # OSRM — otimizacao/roteamento. Exige preparar um .osm.pbf antes (ver infra/README.md).
+  # Sobe apenas com: docker compose --profile osrm up -d
+  osrm:
+    image: osrm/osrm-backend:latest
+    container_name: roteirizacao_osrm
+    profiles: ["osrm"]
+    command: osrm-routed --algorithm mld /data/${OSRM_PBF_NAME:-regiao}.osrm
+    ports:
+      - "${OSRM_PORT:-5000}:5000"
+    volumes:
+      - ./osrm:/data
+
+volumes:
+  db_data:

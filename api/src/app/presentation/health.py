@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -11,6 +13,8 @@ from app.infrastructure.db.base import get_session
 
 router = APIRouter(tags=["health"])
 
+SessionDep = Annotated[Session, Depends(get_session)]
+
 
 @router.get("/health")
 def health() -> dict[str, str]:
@@ -19,7 +23,7 @@ def health() -> dict[str, str]:
 
 
 @router.get("/health/db")
-def health_db(session: Session = Depends(get_session)) -> dict[str, str]:
+def health_db(session: SessionDep) -> dict[str, str]:
     """Readiness: o banco central responde (1a query pode ter cold start no Neon)."""
     session.execute(text("SELECT 1"))
     return {"status": "ok", "db": "up"}

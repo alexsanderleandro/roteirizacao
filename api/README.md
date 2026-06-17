@@ -48,6 +48,13 @@ alembic stamp 0001
 alembic current        # deve mostrar 0001 (head)
 ```
 
+Se estiver na raiz do repositorio, use a venv da API e o `alembic.ini` da raiz:
+
+```bash
+.\api\.venv\Scripts\python.exe -m alembic current
+.\api\.venv\Scripts\python.exe -m alembic stamp 0001
+```
+
 > ⚠️ **Não** rode `alembic upgrade head` contra o Neon agora — o schema já existe.
 > O `upgrade()` da `0001` serve para reconstruir o schema do zero em bancos novos
 > (CI, branch de dev) e é idempotente.

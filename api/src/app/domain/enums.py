@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class PerfilUsuario(str, Enum):
+class PerfilUsuario(StrEnum):
     OPERADOR = "OPERADOR"
     GERENTE = "GERENTE"
     ADMIN = "ADMIN"
 
 
-class PlataformaDevice(str, Enum):
+class PlataformaDevice(StrEnum):
     ANDROID = "ANDROID"
     IOS = "IOS"
 
 
-class StatusRota(str, Enum):
+class StatusRota(StrEnum):
     RASCUNHO = "RASCUNHO"
     ROTA_GERADA = "ROTA_GERADA"
     EM_ANDAMENTO = "EM_ANDAMENTO"
@@ -24,14 +24,14 @@ class StatusRota(str, Enum):
     CANCELADA = "CANCELADA"
 
 
-class StatusEntrega(str, Enum):
+class StatusEntrega(StrEnum):
     PENDENTE = "PENDENTE"
     EM_ANDAMENTO = "EM_ANDAMENTO"
     CONCLUIDA = "CONCLUIDA"
     CANCELADA = "CANCELADA"
 
 
-class GeoAccuracy(str, Enum):
+class GeoAccuracy(StrEnum):
     EXATO = "EXATO"
     CEP = "CEP"
     MUNICIPIO = "MUNICIPIO"
@@ -39,7 +39,7 @@ class GeoAccuracy(str, Enum):
     FALHOU = "FALHOU"
 
 
-class OrigemEvento(str, Enum):
+class OrigemEvento(StrEnum):
     MOBILE = "MOBILE"
     PAINEL = "PAINEL"
     SISTEMA = "SISTEMA"

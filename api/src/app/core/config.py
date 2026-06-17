@@ -3,19 +3,30 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Any
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+        env_file=(".env", "api/.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
     # Banco central
     database_url: str = Field(..., alias="DATABASE_URL")
     migration_database_url: str = Field(..., alias="MIGRATION_DATABASE_URL")
+
+    @field_validator("database_url", "migration_database_url", mode="before")
+    @classmethod
+    def use_psycopg_driver(cls, value: Any) -> Any:
+        """Aceita URLs copiadas como postgresql:// e usa o driver psycopg instalado."""
+        if isinstance(value, str) and value.startswith("postgresql://"):
+            return value.replace("postgresql://", "postgresql+psycopg://", 1)
+        return value
 
     # Auth / JWT
     jwt_secret: str = Field("change-me", alias="JWT_SECRET")
