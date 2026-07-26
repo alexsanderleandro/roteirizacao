@@ -29,12 +29,13 @@ from app.presentation.pages.base_page import BasePage
 from app.presentation.pages.cargas_page import CargasPage
 from app.presentation.pages.empresas_page import EmpresasPage
 from app.presentation.pages.login_page import LoginPage
+from app.presentation.pages.montagem_page import MontagemPage
 from app.presentation.pages.transportador_page import TransportadorPage
 from app.presentation.tema import Tema, aplicar_tema, carregar_tema
 from app.presentation.trilha import Trilha
 
-_ETAPAS = ["Base", "Login", "Empresas", "Transportador", "Cargas"]
-_BASE, _LOGIN, _EMPRESAS, _TRANSPORTADOR, _CARGAS = range(5)
+_ETAPAS = ["Base", "Login", "Empresas", "Transportador", "Cargas", "Montagem"]
+_BASE, _LOGIN, _EMPRESAS, _TRANSPORTADOR, _CARGAS, _MONTAGEM = range(6)
 
 
 class JanelaPrincipal(QMainWindow):
@@ -75,6 +76,7 @@ class JanelaPrincipal(QMainWindow):
         self.pagina_empresas: EmpresasPage | None = None
         self.pagina_transportador: TransportadorPage | None = None
         self.pagina_cargas: CargasPage | None = None
+        self.pagina_montagem: MontagemPage | None = None
 
         self._ir_para(_BASE)
 
@@ -194,7 +196,12 @@ class JanelaPrincipal(QMainWindow):
 
     def _montar_paginas_pos_login(self) -> None:
         """(Re)cria as páginas que dependem do use case — uma vez por sessão."""
-        for pagina in (self.pagina_empresas, self.pagina_transportador, self.pagina_cargas):
+        for pagina in (
+            self.pagina_empresas,
+            self.pagina_transportador,
+            self.pagina_cargas,
+            self.pagina_montagem,
+        ):
             if pagina is not None:
                 self.paginas.removeWidget(pagina)
                 pagina.deleteLater()
@@ -214,14 +221,33 @@ class JanelaPrincipal(QMainWindow):
         self.pagina_cargas.voltou.connect(lambda: self._ir_para(_TRANSPORTADOR))
         self._registrar(self.pagina_cargas)
 
+        self.pagina_montagem = MontagemPage(self.use_case, self.state)
+        self.pagina_montagem.avancou.connect(self._rota_montada)
+        self.pagina_montagem.voltou.connect(lambda: self._voltar_para_cargas())
+        self._registrar(self.pagina_montagem)
+
+    def _voltar_para_cargas(self) -> None:
+        self.pagina_cargas.ao_entrar()
+        self._ir_para(_CARGAS)
+
     def _carga_escolhida(self, carga) -> None:
-        # Fim da Fase 2. A Fase 3 abre aqui a tela de montagem de rota.
+        self.pagina_montagem.definir_carga(carga)
+        self._ir_para(_MONTAGEM)
+
+    def _rota_montada(self, resumo) -> None:
+        # Fim desta rodada. O mapa e o drag-and-drop entram na rodada 2; o PDF e
+        # a gravacao no Neon, na Fase 5.
+        pesos = f"{len(resumo.liberadas)} paradas, {resumo.peso_rota:,.0f} kg".replace(",", ".")
+        fora = (
+            f"<br>{len(resumo.bloqueadas)} parada(s) fora da rota por NFe pendente."
+            if resumo.bloqueadas
+            else ""
+        )
         QMessageBox.information(
             self,
-            "Carga selecionada",
-            f"Carga <b>{carga.cod_carga}</b> da empresa {carga.cod_empresa}, "
-            f"com {carga.total_notas} nota(s).<br><br>"
-            "A montagem da rota entra na Fase 3.",
+            "Rota montada",
+            f"<b>{pesos}</b>.{fora}<br><br>"
+            "O mapa e a reordenação por arraste entram na próxima rodada.",
         )
 
 

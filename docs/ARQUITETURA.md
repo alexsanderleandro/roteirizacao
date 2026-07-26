@@ -437,6 +437,14 @@ de Qt e de banco, para a **Fase 3 reaproveitá-la** no somatório dinâmico das 
 
 ---
 
+**A carga vai inteira.** Não há seleção manual de paradas: a composição da carga é
+responsabilidade do ERP, e a roteirização não a altera. O que determina se uma parada entra na
+rota é exclusivamente o status da NFe.
+
+**Rota parcial é permitida.** Quando parte das paradas está bloqueada, a rota é gerada **com as
+liberadas**, avisando quantas ficaram de fora. Travar a rota inteira por uma nota que demora a
+autorizar pararia a operação do dia. A rota só não sai quando **nenhuma** parada está liberada.
+
 **Status da NFe é indicador visual, não filtro.** A nota pendente **aparece** na lista — filtrar
 esvaziaria a tela, já que na amostra real 18 de 20 notas estavam pendentes. Mas:
 
