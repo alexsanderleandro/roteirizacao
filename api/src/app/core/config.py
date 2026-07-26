@@ -39,9 +39,20 @@ class Settings(BaseSettings):
     log_level: str = Field("INFO", alias="LOG_LEVEL")
     cors_origins: str = Field("http://localhost", alias="CORS_ORIGINS")
 
-    # Servicos de geo (Fase 4)
+    # Servicos de geo
     osrm_base_url: str = Field("http://localhost:5000", alias="OSRM_BASE_URL")
-    nominatim_base_url: str = Field("http://localhost:8080", alias="NOMINATIM_BASE_URL")
+
+    # Nominatim publico por padrao: instancia propria nao resolveria o problema
+    # brasileiro (o OSM nao tem numeracao predial na maior parte das ruas), entao
+    # nao ha ganho em exigir um servidor local para comecar.
+    nominatim_base_url: str = Field(
+        "https://nominatim.openstreetmap.org", alias="NOMINATIM_BASE_URL"
+    )
+    #: A politica de uso do Nominatim exige User-Agent identificavel, com contato.
+    #: Trocar pelo contato real antes de distribuir ao cliente.
+    nominatim_user_agent: str = Field(
+        "RoteirizacaoApp/0.1 (+https://ceosoftware.com.br)", alias="NOMINATIM_USER_AGENT"
+    )
 
     @property
     def cors_origins_list(self) -> list[str]:

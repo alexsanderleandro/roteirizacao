@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import __version__
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
-from app.presentation import auth, entregas, health, rotas
+from app.presentation import auth, entregas, geocode, health, rotas
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -49,6 +49,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(rotas.router)
     app.include_router(entregas.router)
+    app.include_router(geocode.router)
 
     return app
 

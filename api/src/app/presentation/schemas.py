@@ -36,6 +36,51 @@ class TokenData(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
+# Geocodificacao
+# --------------------------------------------------------------------------- #
+
+
+class EnderecoParaGeocode(BaseModel):
+    """Um endereco cru do ERP. A normalizacao acontece na API."""
+
+    endereco: str
+    numero: str = ""
+    bairro: str = ""
+    cidade: str = ""
+    uf: str = ""
+    cep: str = ""
+
+
+class GeocodeRequest(BaseModel):
+    #: Todas as paradas da rota de uma vez: enderecos repetidos sao resolvidos
+    #: uma unica vez, e o cache atende a maioria.
+    enderecos: list[EnderecoParaGeocode] = Field(min_length=1, max_length=500)
+
+
+class GeocodeResultado(BaseModel):
+    hash_endereco: str
+    latitude: float | None
+    longitude: float | None
+    #: EXATO | RUA | CEP | MUNICIPIO | MANUAL | FALHOU
+    accuracy: str
+    provider: str
+    #: Veio do cache (nao consumiu quota do Nominatim)?
+    do_cache: bool
+    #: Serve para guiar o motorista? MUNICIPIO e FALHOU nao servem.
+    utilizavel: bool
+
+
+class GeocodeResponse(BaseModel):
+    #: Na mesma ordem dos enderecos enviados.
+    resultados: list[GeocodeResultado]
+
+
+class AjusteManualRequest(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
+# --------------------------------------------------------------------------- #
 # Entrega
 # --------------------------------------------------------------------------- #
 
