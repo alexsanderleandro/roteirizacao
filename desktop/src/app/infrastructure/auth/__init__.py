@@ -13,6 +13,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.application.empresas import parse_empresas_autorizado
+from app.application.models import (
+    AuthenticatedUser,
+    CompanyRef,
+    ErpConnectionRef,
+    LoginSession,
+)
 from app.infrastructure.auth.cslogin import (
     ConnectionEntry,
     choose_initial_company,
@@ -20,17 +27,10 @@ from app.infrastructure.auth.cslogin import (
     read_connections,
     save_last_login,
 )
-from app.infrastructure.auth.erp_connection import (
-    DBConfig,
-    list_companies,
-    test_connection,
-    verify_user,
-)
 
 __all__ = [
     "ConnectionEntry",
     "CsLoginErpAuthProvider",
-    "DBConfig",
     "choose_initial_company",
     "choose_initial_connection",
     "read_connections",
@@ -45,6 +45,8 @@ class CsLoginErpAuthProvider:
     """
 
     def __init__(self, conn: ConnectionEntry, *, require_active: bool = True) -> None:
+        from app.infrastructure.auth.erp_connection import DBConfig
+
         self._conn = conn
         self._require_active = require_active
         self._db = DBConfig(server=conn.servidor, database=conn.banco)
@@ -65,25 +67,64 @@ class CsLoginErpAuthProvider:
         """Dados do ultimo usuario autenticado (CodUsuario, NomeUsuario, flags)."""
         return self._last_user
 
-    def authenticate(self, login: str, senha: str) -> bool:
-        """Valida login/senha no ERP. True em sucesso; persiste o ultimo login."""
+    @property
+    def db_config(self):
+        """Conexao ERP ja resolvida, para as consultas pos-login usarem a mesma."""
+        return self._db
+
+    def authenticate(
+        self, login: str, senha: str, company: CompanyRef | None = None
+    ) -> LoginSession | None:
+        """Valida login/senha no ERP e retorna a sessao local em caso de sucesso."""
+        from app.infrastructure.auth.erp_connection import verify_user
+
         user = verify_user(login, senha, self._db, require_active=self._require_active)
         self._last_user = user
         if user is None:
-            return False
+            return None
+        selected_company = company or self._company_from_connection()
         save_last_login(
             user=str(user.get("NomeUsuario") or login),
             srv=self._conn.servidor,
             db=self._conn.banco,
-            codempresa=self._conn.codempresa,
-            nomeempresa=self._conn.nomeempresa,
+            codempresa=selected_company.code if selected_company else "",
+            nomeempresa=selected_company.name if selected_company else "",
         )
-        return True
+        return LoginSession(
+            user=AuthenticatedUser(
+                code=int(user.get("CodUsuario") or 0),
+                login=login,
+                name=str(user.get("NomeUsuario") or login),
+                is_manager=int(user.get("PDVGerenteSN") or 0) == 1,
+                empresas_autorizadas=parse_empresas_autorizado(user.get("EmpresasAutorizado")),
+            ),
+            connection=self._connection_ref(),
+            company=selected_company,
+        )
 
     def test_connection(self) -> tuple[bool, str]:
         """Diagnostico: a conexao com o ERP responde?"""
+        from app.infrastructure.auth.erp_connection import test_connection
+
         return test_connection(self._db)
 
-    def companies(self) -> list[tuple[str, str]]:
+    def companies(self) -> list[CompanyRef]:
         """Empresas disponiveis no banco selecionado (para a tela multi-empresa)."""
-        return list_companies(self._db)
+        from app.infrastructure.auth.erp_connection import list_companies
+
+        return [CompanyRef(code=code, name=name) for code, name in list_companies(self._db)]
+
+    def _company_from_connection(self) -> CompanyRef | None:
+        if not self._conn.codempresa and not self._conn.nomeempresa:
+            return None
+        return CompanyRef(code=self._conn.codempresa, name=self._conn.nomeempresa)
+
+    def _connection_ref(self) -> ErpConnectionRef:
+        return ErpConnectionRef(
+            login_id=self._conn.login_id,
+            database_type=self._conn.tipo_banco,
+            server=self._conn.servidor,
+            database=self._conn.banco,
+            default_company=self._company_from_connection(),
+            last_user=self._conn.ultimo_usuario,
+        )
