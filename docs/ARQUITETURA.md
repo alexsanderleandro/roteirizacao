@@ -352,6 +352,63 @@ com 2 notas na mesma carga e no mesmo endereço.
 > como hash do `geocode_cache` (§ADR-05), senão o cache duplica entradas e estoura o rate limit
 > do Nominatim.
 
+### 8.3 Qualidade de endereço e geocodificação (medido na base real)
+
+Levantamento sobre os **46.751 endereços** de `Clientes` + `ClientesEnderecosAdicionais` do
+PEDREIRA, feito antes de projetar a Fase 3.
+
+#### Normalização — contribuição de cada regra
+
+As 32.539 chaves distintas caem para 30.508 aplicando todas as regras: **6,2% de colapso**.
+Contribuição isolada de cada uma:
+
+| Regra | Chaves colapsadas |
+|---|---|
+| Expandir abreviação do logradouro (`R`→`RUA`, `AV`→`AVENIDA`, `EST`→`ESTRADA`, `ROD`→`RODOVIA`, `TV`→`TRAVESSA`, `PC`→`PRACA`) | **803** |
+| Remover acentos | **579** |
+| Número: `S/N`/`SN`/`S/Nº`/vazio/`0` → `SN`; remover zeros à esquerda | 287 |
+| Remover pontuação | 221 |
+| Colapsar espaços repetidos | 118 |
+| Maiúsculas | 15 |
+
+Adotar as seis: juntas são uma função pura, e a expansão de abreviação — não o acento — é a que
+mais rende. A variação de acentuação existe mas é cauda longa: `TRES RIOS` aparece 2.938 vezes
+contra 6 de `três rios`; `PETRÓPOLIS` acentuado, **1 vez** contra 1.169 de `PETROPOLIS`.
+
+> **Duas chaves, dois usos.** A chave normalizada serve para **agrupar cards e indexar o
+> `geocode_cache`** — precisa ser agressiva. O texto enviado ao Nominatim deve ser limpo mas
+> **natural**: expandir a abreviação ajuda a busca, remover acento não.
+
+#### O risco dominante não é a grafia
+
+| Medida | Resultado |
+|---|---|
+| CEP com 8 dígitos válidos | 91,7% |
+| **Sem número utilizável** (`S/N`, vazio, `0`) | **21,7%** |
+| — desses, com CEP válido (cai no plano B) | 82,1% |
+| — **sem número e sem CEP** (só nível município) | 3,9% do total |
+| **CEP terminado em `000`** (geral do município) | **34,4%** |
+
+Um em cada cinco endereços não tem número, e um terço dos CEPs é genérico — geocodifica no centro
+do município, não na rua.
+
+#### Decisões
+
+1. **Precisão visível e ajuste obrigatório.** Cada parada carrega sua `geo_accuracy` (o enum
+   `EXATO | CEP | MUNICIPIO | MANUAL | FALHOU` já existe em `infra/sql/001_schema.sql`). O card
+   exibe a precisão, e paradas imprecisas exigem que o operador **arraste o pino no mapa** antes
+   de gerar a rota. O ajuste manual vira `MANUAL` e é gravado no cache, corrigindo o ponto para
+   todas as próximas rotas daquele endereço.
+2. **A tolerância de geofence varia com a precisão do ponto.** Um valor único quebraria: com os
+   100 m padrão, os 22% imprecisos nunca permitiriam ao motorista marcar a entrega. A `rota`
+   passará a levar a tolerância **por entrega**, derivada da `geo_accuracy` — ponto ajustado à mão
+   volta a valer a tolerância estrita.
+
+Isso substitui o parâmetro único de `GEOFENCE_TOLERANCIA_M` como *valor final*: ele continua sendo
+a tolerância base para pontos exatos, e as demais precisões derivam dela.
+
+---
+
 ### 8.2 Excesso de peso (Fase 2 — implementado)
 
 `Transportadores.CapacidadeKG` é **carga útil**, não peso bruto total. Confirmado contra o ERP: a

@@ -154,9 +154,15 @@ sujo") de forma concreta:
 * **Logradouro abreviado e inconsistente**: `RUA` / `R` / `EST` / `ROD BR 040`, além de erros de
   digitação (`RU JOSE ELIAS RABHA`) e espaço duplo (`AVENIDA  BENTO RIBEIRO DANTAS`).
 * **Acentuação inconsistente na mesma base**: `NOVA IGUAÇU` acentuado, mas `SAO GONCALO` e
-  `NITEROI` sem acento — e o bairro **`MARE` e `MARÉ` nas duas grafias**. Como o cache de geocode
-  é chaveado pelo hash do endereço, cada grafia vira uma entrada diferente: dobra as chamadas ao
-  Nominatim e fura o rate limit de 1 req/s. **A normalização precisa vir antes do hash do cache.**
+  `NITEROI` sem acento — e o bairro `MARE` e `MARÉ` nas duas grafias. A normalização precisa vir
+  antes do hash do cache de geocode.
+
+  > **Corrigido depois pela medição.** Ao levantar os 46.751 endereços da base (ver
+  > [ARQUITETURA.md §8.3](ARQUITETURA.md)), a variação de grafia se mostrou **cauda longa, não
+  > epidemia**: `TRES RIOS` aparece 2.938 vezes contra 6 de `três rios`. A normalização completa
+  > colapsa **6,2%** das chaves, não "o dobro" como estimado aqui — e a regra que mais rende é a
+  > expansão de abreviação (`R`→`RUA`), não o acento. O risco dominante é outro: **21,7% dos
+  > endereços não têm número** e 34,4% dos CEPs são genéricos de município.
 * **Endereços sem número em rodovia** (`ROD BR 040`, `SN`, `AREAL`) só vão geocodificar em nível
   de município — é exatamente o caso de usar `geo_accuracy = MUNICIPIO` e pedir ajuste manual do
   pin no mapa.
