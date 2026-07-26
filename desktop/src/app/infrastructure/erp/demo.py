@@ -99,6 +99,7 @@ _ENTREGAS: dict[tuple[int, int], list[EntregaERP]] = {
         EntregaERP(
             cod_empresa=1,
             cod_carga=26070005,
+            cod_cliente="00012345",
             numero_nota="045656NFH",
             num_pedido="",
             data_emissao=_DATA_BASE,
@@ -120,6 +121,7 @@ _ENTREGAS: dict[tuple[int, int], list[EntregaERP]] = {
         EntregaERP(
             cod_empresa=3,
             cod_carga=26060004,
+            cod_cliente="00045678",
             numero_nota="045606NFH",
             num_pedido="",
             data_emissao=_DATA_BASE,
@@ -138,6 +140,7 @@ _ENTREGAS: dict[tuple[int, int], list[EntregaERP]] = {
         EntregaERP(
             cod_empresa=3,
             cod_carga=26060004,
+            cod_cliente="00078901",
             numero_nota="045618NFH",
             num_pedido="",
             data_emissao=_DATA_BASE,
@@ -153,18 +156,21 @@ _ENTREGAS: dict[tuple[int, int], list[EntregaERP]] = {
             nfe_chave=None,
             status_nfe="Pendente",
         ),
-        # Segunda nota do MESMO cliente e endereco: na Fase 3 vira uma parada so.
+        # Segunda nota do MESMO cliente e endereco, mas DIGITADA DE OUTRA FORMA:
+        # "AV." em vez de "AVENIDA", numero com zero a esquerda e bairro sem
+        # acento. Se a normalizacao falhar, aparecem dois cards em vez de um.
         EntregaERP(
             cod_empresa=3,
             cod_carga=26060004,
+            cod_cliente="00078901",
             numero_nota="045619NFH",
             num_pedido="",
             data_emissao=_DATA_BASE,
             cliente_nome="RIO WORD CONSTRUCENTER MATERIAL DE CONSTRUCAO LTDA",
             cep="21042000",
-            endereco="AVENIDA  BENTO RIBEIRO DANTAS",
-            numero_end="555",
-            bairro="MARÉ",
+            endereco="AV. Bento Ribeiro Dantas",
+            numero_end="00555",
+            bairro="MARE",
             cidade="RIO DE JANEIRO",
             uf="RJ",
             peso_bruto=18480.0,

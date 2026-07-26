@@ -15,6 +15,7 @@ from typing import Protocol, runtime_checkable
 
 from app.application.empresas import filtrar_empresas_autorizadas
 from app.application.models import CargaRef, CompanyRef, LoginSession, TransportadorRef
+from app.application.paradas import Parada, agrupar_por_endereco
 
 
 class SelecaoError(ValueError):
@@ -32,6 +33,8 @@ class IErpSelecaoDataSource(Protocol):
     def listar_cargas_disponiveis(
         self, data: date, empresas: list[int], placa_transportador: str | None = None
     ) -> list[CargaRef]: ...
+
+    def listar_entregas_por_carga(self, cod_empresa: int, cod_carga: int) -> list: ...
 
 
 @dataclass
@@ -103,6 +106,11 @@ class SelecaoUseCase:
             state.codigos_empresas,
             placa_transportador=state.transportador.placa,
         )
+
+    def paradas_da_carga(self, carga: CargaRef) -> list[Parada]:
+        """Notas da carga agrupadas em paradas — uma por endereco."""
+        entregas = self._erp.listar_entregas_por_carga(carga.cod_empresa, carga.cod_carga)
+        return agrupar_por_endereco(entregas)
 
     @staticmethod
     def _exigir_empresas(state: SelecaoState) -> None:

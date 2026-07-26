@@ -57,7 +57,8 @@ class SQLAlchemyErpRepository:
         """
         query = text("""
             SELECT
-                n.CodEmpresa, n.CodCarga, n.Numero, n.NumPedido, n.DataEmissao,
+                n.CodEmpresa, n.CodCarga, n.CodCliente,
+                n.Numero, n.NumPedido, n.DataEmissao,
                 n.NomeCliente, n.PesoBruto, n.ValorNota, n.NFeChaveAcesso,
                 COALESCE(ea.Cep, c.Cep)             AS Cep,
                 COALESCE(ea.Endereco, c.Endereco)   AS Endereco,
@@ -86,6 +87,7 @@ class SQLAlchemyErpRepository:
                 EntregaERP(
                     cod_empresa=row.CodEmpresa,
                     cod_carga=row.CodCarga,
+                    cod_cliente=_to_str(row.CodCliente),
                     numero_nota=_to_str(row.Numero),
                     num_pedido=_to_str(row.NumPedido),
                     data_emissao=row.DataEmissao,

@@ -10,6 +10,10 @@ class EntregaERP:
 
     cod_empresa: int
     cod_carga: int
+    #: NotaSaida.CodCliente (nvarchar 8). Entra na chave de agrupamento para que
+    #: dois clientes no mesmo endereco — shopping, condominio — nao virem um card
+    #: so. Na base medida isso nunca ocorreu, mas custa nada proteger.
+    cod_cliente: str
     numero_nota: str
     num_pedido: str
     data_emissao: date
