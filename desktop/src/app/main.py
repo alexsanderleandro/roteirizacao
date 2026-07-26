@@ -1,37 +1,36 @@
-"""Ponto de entrada do Desktop (Kivy/KivyMD).
+"""Ponto de entrada do Desktop (PySide6).
 
-Fase 0: app minimo que sobe e mostra um placeholder. As telas reais (login
-multi-banco/empresa, painel, mapa) entram a partir da Fase 2. O import do Kivy
-fica dentro de ``main()`` para manter o modulo importavel em ambiente sem GUI/CI.
+Fase 2: assistente de seleção — base → login → empresas → transportador → cargas.
+A montagem da rota (mapa, drag-and-drop) entra na Fase 3.
+
+O import do Qt fica dentro de ``main()`` para o módulo continuar importável em
+ambiente sem interface gráfica — é assim que o CI coleta os testes.
 """
 
 from __future__ import annotations
 
-from app import __version__
-from app.core.config import get_settings
+import sys
 
 
-def main() -> None:
-    from kivymd.app import MDApp
-    from kivymd.uix.label import MDLabel
-    from kivymd.uix.screen import MDScreen
+def main() -> int:
+    from PySide6.QtWidgets import QApplication
 
-    settings = get_settings()
+    from app.presentation.main_window import JanelaPrincipal
+    from app.presentation.tema import aplicar_tema, carregar_tema
 
-    class RoteirizacaoApp(MDApp):
-        def build(self) -> MDScreen:
-            self.title = f"Roteirizacao Desktop v{__version__}"
-            screen = MDScreen()
-            screen.add_widget(
-                MDLabel(
-                    text=f"Roteirizacao Desktop\nAPI: {settings.api_base_url}",
-                    halign="center",
-                )
-            )
-            return screen
+    app = QApplication(sys.argv)
+    # Nome e organizacao antes de qualquer QSettings: sao eles que definem onde a
+    # preferencia de tema e gravada (HKCU\Software\CEOSoftware\Roteirizacao).
+    app.setApplicationName("Roteirizacao")
+    app.setOrganizationName("CEOSoftware")
 
-    RoteirizacaoApp().run()
+    # Aplica antes de criar a janela, para nao haver troca de cor na abertura.
+    aplicar_tema(carregar_tema(), persistir=False)
+
+    janela = JanelaPrincipal()
+    janela.show()
+    return app.exec()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

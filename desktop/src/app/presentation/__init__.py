@@ -1,1 +1,1 @@
-"""Telas Kivy/KivyMD: login, painel, mapa, cards de entrega. (Fase 2+)"""
+"""Interface do Desktop (PySide6): assistente de selecao, painel, mapa e cards."""
