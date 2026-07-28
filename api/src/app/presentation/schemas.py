@@ -29,6 +29,18 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+class EstacaoLoginRequest(BaseModel):
+    """Login da instalacao do Desktop, nao da pessoa.
+
+    A pessoa e autenticada no ERP do cliente. ``estacao`` e ``usuario`` entram no
+    token apenas para rastreabilidade nos logs — nao valem como credencial.
+    """
+
+    chave: str
+    estacao: str = ""
+    usuario: str = ""
+
+
 class TokenData(BaseModel):
     sub: str
     type: str

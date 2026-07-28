@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import Annotated
 
 import jwt
@@ -9,6 +10,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
+from app.core.logging import get_logger
+from app.domain.enums import PerfilUsuario
 from app.infrastructure.db.base import get_session
 from app.infrastructure.db.models import Motorista, UsuarioPainel
 from app.infrastructure.security import (
@@ -18,7 +22,14 @@ from app.infrastructure.security import (
     decodificar_token,
     verificar_senha,
 )
-from app.presentation.schemas import LoginRequest, RefreshRequest, Token
+from app.presentation.schemas import (
+    EstacaoLoginRequest,
+    LoginRequest,
+    RefreshRequest,
+    Token,
+)
+
+log = get_logger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -47,6 +58,48 @@ def login_painel(dados: LoginRequest, session: SessionDep) -> Token:
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuario invalido ou inativo"
         )
     return _emitir_token(str(usuario.id), usuario.perfil.value)
+
+
+@router.post("/estacao", response_model=Token)
+def login_estacao(dados: EstacaoLoginRequest) -> Token:
+    """Autentica a **instalacao** do Desktop, nao a pessoa.
+
+    A pessoa e validada no ERP do cliente (cslogin.xml + tabela Usuarios); a API
+    nao tem como reproduzir essa verificacao, porque nao alcanca os bancos
+    on-premise. Entao cada instalacao recebe uma chave no seu ``.env`` e a troca
+    por um JWT de curta duracao.
+
+    ``estacao`` e ``usuario`` viajam no token so para aparecerem no log e
+    permitirem rastrear quem disparou o que — nao sao credencial.
+    """
+    settings = get_settings()
+
+    # Sem chave configurada o endpoint nega tudo. O contrario — aceitar qualquer
+    # coisa quando nao ha chave — transformaria um esquecimento de configuracao
+    # em porta aberta.
+    if not settings.app_api_key:
+        log.error("auth.estacao.sem_chave_configurada")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Autenticacao de estacao nao configurada nesta API",
+        )
+
+    # compare_digest: comparacao em tempo constante, para a chave nao vazar pelo
+    # tempo de resposta.
+    if not secrets.compare_digest(dados.chave, settings.app_api_key):
+        log.warning("auth.estacao.chave_invalida", estacao=dados.estacao)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Chave de aplicacao invalida"
+        )
+
+    subject = f"estacao:{dados.estacao or 'desconhecida'}"
+    log.info("auth.estacao.ok", estacao=dados.estacao, usuario=dados.usuario)
+    return Token(
+        access_token=criar_access_token(
+            subject, perfil=PerfilUsuario.OPERADOR.value, usuario=dados.usuario
+        ),
+        refresh_token=criar_refresh_token(subject, perfil=PerfilUsuario.OPERADOR.value),
+    )
 
 
 @router.post("/motorista/login", response_model=Token)
