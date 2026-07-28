@@ -392,20 +392,50 @@ contra 6 de `três rios`; `PETRÓPOLIS` acentuado, **1 vez** contra 1.169 de `PE
 Um em cada cinco endereços não tem número, e um terço dos CEPs é genérico — geocodifica no centro
 do município, não na rua.
 
+#### O que o Nominatim realmente entrega (medido)
+
+Testado com 12 endereços da base, respeitando o limite de 1 req/s:
+
+| Estratégia | Achou | Precisão |
+|---|---|---|
+| Nominatim por endereço completo | **7 de 12 (58%)** | 6 `road`, 1 `shop` — **nenhum no número da casa** |
+| Nominatim por CEP | 6 de 12 (50%) | centro de município |
+| BrasilAPI por CEP | 0 de 12 | falhou em todas |
+
+**A causa não é o servidor:** o OpenStreetMap brasileiro não tem numeração predial na maior parte
+das ruas. Instância própria de Nominatim não resolveria — o dado não existe na fonte. Por isso
+`RUA` foi acrescentado ao enum `geo_accuracy` (migração `0002`): nível de rua é o caso dominante e
+não tinha como ser registrado com honestidade.
+
 #### Decisões
 
-1. **Precisão visível e ajuste obrigatório.** Cada parada carrega sua `geo_accuracy` (o enum
-   `EXATO | CEP | MUNICIPIO | MANUAL | FALHOU` já existe em `infra/sql/001_schema.sql`). O card
-   exibe a precisão, e paradas imprecisas exigem que o operador **arraste o pino no mapa** antes
-   de gerar a rota. O ajuste manual vira `MANUAL` e é gravado no cache, corrigindo o ponto para
-   todas as próximas rotas daquele endereço.
+1. **Precisão visível, bloqueio calibrado.** Cada parada carrega sua `geo_accuracy`. Uma versão
+   anterior desta seção exigia ajuste do pino para toda parada imprecisa, com base na estimativa
+   de 22%. Com ~100% em nível de rua aquilo inviabilizaria o app, então **só `MUNICIPIO`, `FALHOU`
+   e a ausência de coordenada travam a rota**; `RUA` e `CEP` entram com aviso. O ajuste manual vira
+   `MANUAL`, é gravado no cache e **nunca é sobrescrito** por consulta automática posterior.
 2. **A tolerância de geofence varia com a precisão do ponto.** Um valor único quebraria: com os
-   100 m padrão, os 22% imprecisos nunca permitiriam ao motorista marcar a entrega. A `rota`
-   passará a levar a tolerância **por entrega**, derivada da `geo_accuracy` — ponto ajustado à mão
-   volta a valer a tolerância estrita.
+   100 m padrão, um ponto em nível de rua nunca permitiria ao motorista marcar a entrega. A `rota`
+   levará a tolerância **por entrega**, derivada da `geo_accuracy` — ponto ajustado à mão volta a
+   valer a tolerância estrita.
+3. **Onde executa o geocode** (resolve a pendência nº 2 do §10): **o desktop dispara, a API executa
+   e persiste**. O cache ser central é o que faz o ajuste de um operador valer para todas as
+   estações — sem isso, com o ajuste manual virando rotina, cada estação refaria o trabalho.
+4. **A estação se autentica na API por chave de aplicação** (`APP_API_KEY`), não por usuário. A
+   pessoa continua sendo validada no ERP do cliente, que a API não alcança; a chave autentica a
+   **instalação**. Sem chave configurada, o endpoint recusa tudo em vez de aceitar tudo.
 
 Isso substitui o parâmetro único de `GEOFENCE_TOLERANCIA_M` como *valor final*: ele continua sendo
 a tolerância base para pontos exatos, e as demais precisões derivam dela.
+
+#### Limites para a comercialização
+
+Nenhum bloqueia o desenvolvimento, mas os três precisam de solução antes de vender:
+
+- a **política do Nominatim** proíbe uso pesado — em escala, exige instância própria ou serviço
+  pago (que, no Brasil, também resolveria a falta de numeração predial);
+- os **tiles do OpenStreetMap** consumidos pelo Leaflet têm política equivalente;
+- o **OSRM** exige servidor próprio; a otimização automática de sequência segue adiada.
 
 ---
 

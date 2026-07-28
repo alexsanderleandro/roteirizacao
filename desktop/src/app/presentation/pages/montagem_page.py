@@ -13,6 +13,8 @@ rodada seguinte ganha reordenacao por arraste com ``InternalMove``.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
@@ -22,14 +24,24 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
 from app.application.capacidade import AvaliacaoCapacidade
 from app.application.models import CargaRef
-from app.application.paradas import Parada, ResumoRota, resumir_rota
+from app.application.paradas import (
+    ROTULO_PRECISAO,
+    Parada,
+    ResumoRota,
+    aplicar_coordenadas,
+    resumir_rota,
+)
 from app.application.selecao import SelecaoState
+from app.core.config import get_settings
+from app.domain.client import RoteirizacaoApiClient
+from app.presentation.mapa import MapaParadas
 from app.presentation.pages.base import INVALIDO, PaginaAssistente
 from app.presentation.tema import cor_destaque_alerta
 
@@ -98,6 +110,8 @@ class CardParada(QFrame):
             partes.append(_plural(parada.qtd_entregas, "entrega", "entregas"))
         if parada.sem_numero:
             partes.append("endereço sem número")
+        if parada.accuracy:
+            partes.append(ROTULO_PRECISAO.get(parada.accuracy, parada.accuracy))
         if parada.bloqueada:
             partes.append(parada.motivo_bloqueio)
         else:
@@ -114,11 +128,22 @@ class MontagemPage(PaginaAssistente):
         self._state = state
         self._carga: CargaRef | None = None
         self._resumo: ResumoRota | None = None
+        self._paradas: list[Parada] = []
+        self._cliente: RoteirizacaoApiClient | None = None
 
         barra = QHBoxLayout()
         self.botao_recarregar = QPushButton("Recarregar do ERP")
         self.botao_recarregar.clicked.connect(self._recarregar)
         barra.addWidget(self.botao_recarregar)
+
+        self.botao_geocodificar = QPushButton("Localizar no mapa")
+        self.botao_geocodificar.setToolTip(
+            "Busca as coordenadas das paradas. Enderecos novos levam ~1 s cada; "
+            "os ja conhecidos vem do cache na hora."
+        )
+        self.botao_geocodificar.clicked.connect(self._geocodificar)
+        barra.addWidget(self.botao_geocodificar)
+
         barra.addStretch(1)
         self.rotulo_totais = QLabel("")
         barra.addWidget(self.rotulo_totais)
@@ -127,7 +152,22 @@ class MontagemPage(PaginaAssistente):
         self.lista = QListWidget()
         self.lista.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
         self.lista.setSpacing(3)
-        self.corpo.addWidget(self.lista, stretch=1)
+        # Reordenacao por arraste: o QListWidget foi escolhido na rodada anterior
+        # justamente para isto.
+        self.lista.setDragDropMode(QListWidget.DragDropMode.InternalMove)
+        self.lista.model().rowsMoved.connect(self._ao_reordenar)
+        self.lista.currentRowChanged.connect(self._ao_selecionar_card)
+
+        self.mapa = MapaParadas()
+        self.mapa.pino_movido.connect(self._ao_arrastar_pino)
+        self.mapa.pino_selecionado.connect(self._ao_selecionar_pino)
+
+        divisor = QSplitter(Qt.Orientation.Horizontal)
+        divisor.addWidget(self.lista)
+        divisor.addWidget(self.mapa)
+        divisor.setStretchFactor(0, 3)
+        divisor.setStretchFactor(1, 5)
+        self.corpo.addWidget(divisor, stretch=1)
 
     # ------------------------------------------------------------- dados
 
@@ -157,19 +197,27 @@ class MontagemPage(PaginaAssistente):
         )
 
     def _preencher(self, paradas: list[Parada]) -> None:
-        self._resumo = resumir_rota(paradas, self._state.transportador)
-        self.lista.clear()
+        self._paradas = list(paradas)
+        self._redesenhar()
 
         if not paradas:
-            self.rotulo_totais.setText("")
             self.informacao(
                 "A carga não tem notas faturadas. Volte e escolha outra, ou "
                 "verifique o faturamento no ERP."
             )
             self.botao_avancar.setEnabled(False)
+            self.botao_geocodificar.setEnabled(False)
             return
+        self.botao_geocodificar.setEnabled(True)
 
-        for ordem, parada in enumerate(paradas, start=1):
+    def _redesenhar(self) -> None:
+        """Reconstroi a lista e o mapa a partir de ``self._paradas``."""
+        self._resumo = resumir_rota(self._paradas, self._state.transportador)
+
+        # bloqueia o sinal para o repovoamento nao disparar _ao_reordenar
+        self.lista.blockSignals(True)
+        self.lista.clear()
+        for ordem, parada in enumerate(self._paradas, start=1):
             card = CardParada(ordem, parada)
             card.botao_atualizar.clicked.connect(self._recarregar)
             item = QListWidgetItem(self.lista)
@@ -177,8 +225,101 @@ class MontagemPage(PaginaAssistente):
             item.setData(Qt.ItemDataRole.UserRole, parada)
             self.lista.addItem(item)
             self.lista.setItemWidget(item, card)
+        self.lista.blockSignals(False)
 
+        self.mapa.mostrar(self._paradas)
         self._atualizar_totais()
+
+    # ------------------------------------------------------- geocodificacao
+
+    def _geocodificar(self) -> None:
+        """Busca as coordenadas na API Central."""
+        if not self._paradas:
+            return
+
+        def trabalho():
+            cliente = self._obter_cliente()
+            return cliente.geocodificar(self._paradas)
+
+        self.executar(
+            trabalho,
+            self._coordenadas_recebidas,
+            mensagem=(
+                f"Localizando {len(self._paradas)} paradas... endereços novos levam ~1 s cada."
+            ),
+            ao_falhar=lambda exc: self.erro(str(exc)),
+        )
+
+    def _obter_cliente(self) -> RoteirizacaoApiClient:
+        """Cria e autentica o cliente na primeira vez que for preciso."""
+        if self._cliente is None:
+            settings = get_settings()
+            self._cliente = RoteirizacaoApiClient(settings.api_base_url, settings.app_api_key)
+        if not self._cliente.autenticado:
+            sessao = self._state.session
+            self._cliente.autenticar(
+                estacao=sessao.connection.database if sessao else "",
+                usuario=sessao.user.login if sessao else "",
+            )
+        return self._cliente
+
+    def _coordenadas_recebidas(self, coordenadas) -> None:
+        self._paradas = aplicar_coordenadas(self._paradas, coordenadas)
+        novas = sum(1 for c in coordenadas if not c.do_cache)
+        self._redesenhar()
+        if novas:
+            self.informacao(
+                f"{_plural(novas, 'endereço novo foi', 'endereços novos foram')} "
+                "geocodificado e guardado no cache central."
+            )
+
+    # --------------------------------------------------- mapa e ordenacao
+
+    def _ao_arrastar_pino(self, hash_endereco: str, lat: float, lon: float) -> None:
+        """Pino movido no mapa: grava como MANUAL e passa a valer para sempre."""
+
+        def trabalho():
+            return self._obter_cliente().ajustar_pino(hash_endereco, lat, lon)
+
+        self.executar(
+            trabalho,
+            lambda coord: self._pino_ajustado(hash_endereco, coord),
+            mensagem="Gravando o pino ajustado...",
+            ao_falhar=lambda exc: self.erro(f"Não foi possível gravar o pino: {exc}"),
+        )
+
+    def _pino_ajustado(self, hash_endereco: str, coord) -> None:
+        self._paradas = [
+            replace(
+                p,
+                latitude=coord.latitude,
+                longitude=coord.longitude,
+                accuracy=coord.accuracy,
+            )
+            if p.hash_endereco == hash_endereco
+            else p
+            for p in self._paradas
+        ]
+        self._redesenhar()
+        self.informacao("Pino ajustado e gravado no cache central — vale para as próximas rotas.")
+
+    def _ao_reordenar(self, *_args) -> None:
+        """O operador arrastou um card: refaz a ordem das paradas."""
+        nova_ordem = [
+            self.lista.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.lista.count())
+        ]
+        self._paradas = nova_ordem
+        self._redesenhar()
+
+    def _ao_selecionar_card(self, linha: int) -> None:
+        if 0 <= linha < len(self._paradas):
+            self.mapa.destacar(self._paradas[linha].hash_endereco)
+
+    def _ao_selecionar_pino(self, hash_endereco: str) -> None:
+        for i, p in enumerate(self._paradas):
+            if p.hash_endereco == hash_endereco:
+                self.lista.setCurrentRow(i)
+                return
 
     # -------------------------------------------------------------- UI
 
@@ -200,10 +341,18 @@ class MontagemPage(PaginaAssistente):
         if resumo.capacidade.excedeu:
             self.erro(f"Rota acima da capacidade. {resumo.capacidade.detalhe()}")
             return
-        if not resumo.pode_gerar:
+        if not resumo.liberadas:
             self.erro(
                 "Todas as paradas estão bloqueadas por NFe pendente. "
                 "Autorize as notas no ERP e use Recarregar."
+            )
+            return
+        if resumo.imprecisas:
+            n = len(resumo.imprecisas)
+            self.erro(
+                f"{_plural(n, 'parada não foi localizada', 'paradas não foram localizadas')} "
+                "com precisão suficiente. Arraste o pino vermelho no mapa até o "
+                "local correto — o ajuste fica gravado para as próximas rotas."
             )
             return
 
