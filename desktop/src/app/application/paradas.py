@@ -20,7 +20,7 @@ bloqueio por NFe pendente trata a parada como unidade indivisivel.
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.application.capacidade import AvaliacaoCapacidade, avaliar_capacidade
 from app.application.enderecos import ChaveEndereco, chave_endereco, endereco_legivel
@@ -29,6 +29,21 @@ from app.domain.entities import EntregaERP
 
 #: Status da NFe que libera a nota para entrar na rota.
 STATUS_AUTORIZADA = "Autorizada"
+
+#: Precisoes que nao servem para guiar o motorista. Espelha PRECISOES_INSERVIVEIS
+#: de ``api/src/app/domain/geocoding.py``.
+PRECISOES_INSUFICIENTES = frozenset({"MUNICIPIO", "FALHOU"})
+
+#: Como cada precisao aparece para o operador.
+ROTULO_PRECISAO = {
+    "EXATO": "endereço exato",
+    "MANUAL": "pino ajustado",
+    "RUA": "nível de rua",
+    "CEP": "nível de CEP",
+    "MUNICIPIO": "só o município",
+    "FALHOU": "não localizado",
+    "": "sem geocodificação",
+}
 
 
 @dataclass(frozen=True)
@@ -40,6 +55,28 @@ class Parada:
     cliente_nome: str
     endereco: str
     entregas: tuple[EntregaERP, ...] = field(default_factory=tuple)
+
+    # Preenchidos pela geocodificacao (API Central). Ficam vazios ate a consulta.
+    latitude: float | None = None
+    longitude: float | None = None
+    #: EXATO | RUA | CEP | MUNICIPIO | MANUAL | FALHOU | "" (nao consultado)
+    accuracy: str = ""
+    hash_endereco: str = ""
+
+    @property
+    def geocodificada(self) -> bool:
+        return self.latitude is not None and self.longitude is not None
+
+    @property
+    def precisao_insuficiente(self) -> bool:
+        """Ponto que nao serve para guiar o motorista ate a porta.
+
+        Medicao na base real: o Nominatim acha ~58% dos enderecos e praticamente
+        nenhum no numero da casa. Exigir precisao EXATA travaria tudo, entao so
+        MUNICIPIO e FALHOU — e a ausencia de coordenada — impedem gerar a rota.
+        RUA e CEP passam com aviso.
+        """
+        return self.accuracy in PRECISOES_INSUFICIENTES or not self.geocodificada
 
     @property
     def qtd_entregas(self) -> int:
@@ -112,9 +149,28 @@ class ResumoRota:
         return tuple(p for p in self.liberadas if p.sem_numero)
 
     @property
+    def geocodificadas(self) -> bool:
+        """A geocodificacao ja rodou para esta rota?"""
+        return any(p.accuracy for p in self.paradas)
+
+    @property
+    def imprecisas(self) -> tuple[Parada, ...]:
+        """Liberadas cujo ponto nao serve para guiar o motorista.
+
+        Sao as que exigem ajuste do pino antes de gerar a rota.
+        """
+        if not self.geocodificadas:
+            return ()
+        return tuple(p for p in self.liberadas if p.precisao_insuficiente)
+
+    @property
     def pode_gerar(self) -> bool:
-        """Rota sai com as liberadas; so nao sai se nao sobrar nenhuma."""
-        return bool(self.liberadas)
+        """Precisa de parada liberada e, se ja geocodificou, de ponto utilizavel.
+
+        Enquanto a geocodificacao nao rodou, nao ha o que exigir — o operador
+        ainda vai clicar em Geocodificar.
+        """
+        return bool(self.liberadas) and not self.imprecisas
 
 
 def agrupar_por_endereco(entregas: list[EntregaERP]) -> list[Parada]:
@@ -150,6 +206,27 @@ def resumir_rota(paradas: list[Parada], transportador: TransportadorRef | None) 
     )
 
 
+def aplicar_coordenadas(paradas: list[Parada], coordenadas: list) -> list[Parada]:
+    """Casa as coordenadas devolvidas pela API com as paradas, na mesma ordem.
+
+    ``Parada`` e imutavel; devolve novas instancias em vez de mutar as antigas.
+    """
+    if len(coordenadas) != len(paradas):
+        raise ValueError(
+            f"A API devolveu {len(coordenadas)} coordenadas para {len(paradas)} paradas."
+        )
+    return [
+        replace(
+            parada,
+            latitude=coord.latitude,
+            longitude=coord.longitude,
+            accuracy=coord.accuracy,
+            hash_endereco=coord.hash_endereco,
+        )
+        for parada, coord in zip(paradas, coordenadas, strict=True)
+    ]
+
+
 def _ordem_geografica(parada: Parada) -> tuple:
     chave = parada.chave
     # Numero como inteiro quando der, para 9 vir antes de 10.
@@ -161,9 +238,12 @@ def _ordem_geografica(parada: Parada) -> tuple:
 
 
 __all__ = [
+    "PRECISOES_INSUFICIENTES",
+    "ROTULO_PRECISAO",
     "STATUS_AUTORIZADA",
     "Parada",
     "ResumoRota",
     "agrupar_por_endereco",
+    "aplicar_coordenadas",
     "resumir_rota",
 ]

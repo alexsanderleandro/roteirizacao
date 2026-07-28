@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     api_base_url: str = Field("http://127.0.0.1:8000", alias="API_BASE_URL")
+    #: Chave desta instalacao perante a API Central. A pessoa continua sendo
+    #: autenticada no ERP; esta chave autentica a estacao. Sem ela nao ha
+    #: geocodificacao — e o mapa avisa em vez de falhar em silencio.
+    app_api_key: str = Field("", alias="APP_API_KEY")
     license_key_path: str = Field("./licenca.key", alias="LICENSE_KEY_PATH")
     cslogin_xml_path: str = Field("./cslogin.xml", alias="CSLOGIN_XML_PATH")
     log_level: str = Field("INFO", alias="LOG_LEVEL")
