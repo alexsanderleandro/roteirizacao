@@ -39,8 +39,8 @@ from app.application.paradas import (
     resumir_rota,
 )
 from app.application.selecao import SelecaoState
-from app.core.config import get_settings
 from app.domain.client import RoteirizacaoApiClient
+from app.presentation.cliente_api import obter_cliente_autenticado
 from app.presentation.mapa import MapaParadas
 from app.presentation.pages.base import INVALIDO, PaginaAssistente
 from app.presentation.tema import cor_destaque_alerta
@@ -252,15 +252,7 @@ class MontagemPage(PaginaAssistente):
 
     def _obter_cliente(self) -> RoteirizacaoApiClient:
         """Cria e autentica o cliente na primeira vez que for preciso."""
-        if self._cliente is None:
-            settings = get_settings()
-            self._cliente = RoteirizacaoApiClient(settings.api_base_url, settings.app_api_key)
-        if not self._cliente.autenticado:
-            sessao = self._state.session
-            self._cliente.autenticar(
-                estacao=sessao.connection.database if sessao else "",
-                usuario=sessao.user.login if sessao else "",
-            )
+        self._cliente = obter_cliente_autenticado(self._cliente, self._state)
         return self._cliente
 
     def _coordenadas_recebidas(self, coordenadas) -> None:

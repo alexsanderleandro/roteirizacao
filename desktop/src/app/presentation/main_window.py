@@ -28,14 +28,15 @@ from app.infrastructure.erp.repository import SQLAlchemyErpRepository
 from app.presentation.pages.base_page import BasePage
 from app.presentation.pages.cargas_page import CargasPage
 from app.presentation.pages.empresas_page import EmpresasPage
+from app.presentation.pages.fechamento_page import FechamentoPage
 from app.presentation.pages.login_page import LoginPage
 from app.presentation.pages.montagem_page import MontagemPage
 from app.presentation.pages.transportador_page import TransportadorPage
 from app.presentation.tema import Tema, aplicar_tema, carregar_tema
 from app.presentation.trilha import Trilha
 
-_ETAPAS = ["Base", "Login", "Empresas", "Transportador", "Cargas", "Montagem"]
-_BASE, _LOGIN, _EMPRESAS, _TRANSPORTADOR, _CARGAS, _MONTAGEM = range(6)
+_ETAPAS = ["Base", "Login", "Empresas", "Transportador", "Cargas", "Montagem", "Fechamento"]
+_BASE, _LOGIN, _EMPRESAS, _TRANSPORTADOR, _CARGAS, _MONTAGEM, _FECHAMENTO = range(7)
 
 
 class JanelaPrincipal(QMainWindow):
@@ -77,6 +78,7 @@ class JanelaPrincipal(QMainWindow):
         self.pagina_transportador: TransportadorPage | None = None
         self.pagina_cargas: CargasPage | None = None
         self.pagina_montagem: MontagemPage | None = None
+        self.pagina_fechamento: FechamentoPage | None = None
 
         self._ir_para(_BASE)
 
@@ -201,6 +203,7 @@ class JanelaPrincipal(QMainWindow):
             self.pagina_transportador,
             self.pagina_cargas,
             self.pagina_montagem,
+            self.pagina_fechamento,
         ):
             if pagina is not None:
                 self.paginas.removeWidget(pagina)
@@ -226,6 +229,11 @@ class JanelaPrincipal(QMainWindow):
         self.pagina_montagem.voltou.connect(lambda: self._voltar_para_cargas())
         self._registrar(self.pagina_montagem)
 
+        self.pagina_fechamento = FechamentoPage(self.state)
+        self.pagina_fechamento.avancou.connect(self._nova_rota)
+        self.pagina_fechamento.voltou.connect(lambda: self._ir_para(_MONTAGEM))
+        self._registrar(self.pagina_fechamento)
+
     def _voltar_para_cargas(self) -> None:
         self.pagina_cargas.ao_entrar()
         self._ir_para(_CARGAS)
@@ -235,20 +243,12 @@ class JanelaPrincipal(QMainWindow):
         self._ir_para(_MONTAGEM)
 
     def _rota_montada(self, resumo) -> None:
-        # Fim desta rodada. O mapa e o drag-and-drop entram na rodada 2; o PDF e
-        # a gravacao no Neon, na Fase 5.
-        pesos = f"{len(resumo.liberadas)} paradas, {resumo.peso_rota:,.0f} kg".replace(",", ".")
-        fora = (
-            f"<br>{len(resumo.bloqueadas)} parada(s) fora da rota por NFe pendente."
-            if resumo.bloqueadas
-            else ""
-        )
-        QMessageBox.information(
-            self,
-            "Rota montada",
-            f"<b>{pesos}</b>.{fora}<br><br>"
-            "O mapa e a reordenação por arraste entram na próxima rodada.",
-        )
+        self.pagina_fechamento.definir_resumo(resumo)
+        self._ir_para(_FECHAMENTO)
+
+    def _nova_rota(self, _resultado) -> None:
+        """A rota foi gravada; volta para a tela de cargas para montar a próxima."""
+        self._voltar_para_cargas()
 
 
 __all__ = ["JanelaPrincipal"]
