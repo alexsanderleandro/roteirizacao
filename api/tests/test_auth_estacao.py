@@ -86,3 +86,9 @@ def test_token_da_estacao_abre_o_geocode(cliente: TestClient, monkeypatch) -> No
     )
 
     assert r.status_code == 422  # validacao do corpo, nao 401/403
+
+
+def test_tenants_resolver_exige_token(cliente: TestClient) -> None:
+    r = cliente.post("/tenants/resolver", json={"banco_ref": "SRV/BANCO", "cod_empresa": 1})
+
+    assert r.status_code in (401, 403)

@@ -154,6 +154,11 @@ class Rota(Base):
     criado_por: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("usuario_painel.id")
     )
+    #: Nome do operador e identificador da estacao, sem FK: a estacao se
+    #: autentica por chave de aplicacao, nao como linha de usuario_painel (que
+    #: hoje esta vazia). Ver migracao 0003.
+    criado_por_nome: Mapped[str | None] = mapped_column(sa.String(200))
+    estacao: Mapped[str | None] = mapped_column(sa.String(120))
     criado_em: Mapped[datetime.datetime] = mapped_column(
         sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

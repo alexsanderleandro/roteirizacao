@@ -111,6 +111,9 @@ class EntregaCreate(BaseModel):
     numero_end: str | None = None
     latitude: float | None = None
     longitude: float | None = None
+    #: EXATO | RUA | CEP | MUNICIPIO | MANUAL | FALHOU
+    geo_accuracy: str | None = None
+    geo_provider: str | None = None
 
 
 class EntregaRead(BaseModel):
@@ -131,6 +134,8 @@ class EntregaRead(BaseModel):
     numero_end: str | None = None
     latitude: float | None = None
     longitude: float | None = None
+    geo_accuracy: str | None = None
+    geo_provider: str | None = None
     status: StatusEntrega
     criado_em: datetime.datetime
 
@@ -156,6 +161,10 @@ class RotaCreate(BaseModel):
     data_abertura: datetime.date
     distancia_total_m: int | None = None
     tempo_estimado_s: int | None = None
+    #: Sem FK para usuario_painel (a estacao autentica por chave, nao por
+    #: usuario real dessa tabela) — texto simples, so para rastreabilidade.
+    criado_por_nome: str | None = None
+    estacao: str | None = None
     entregas: list[EntregaCreate] = Field(default_factory=list)
 
 
@@ -173,5 +182,30 @@ class RotaRead(BaseModel):
     distancia_total_m: int | None = None
     tempo_estimado_s: int | None = None
     criado_por: uuid.UUID | None = None
+    criado_por_nome: str | None = None
+    estacao: str | None = None
     criado_em: datetime.datetime
     entregas: list[EntregaRead] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------- #
+# Tenant
+# --------------------------------------------------------------------------- #
+
+
+class TenantResolveRequest(BaseModel):
+    """Identifica o par banco ERP + empresa. Resolvido para um tenant_id."""
+
+    banco_ref: str
+    cod_empresa: int
+    nome_empresa: str | None = None
+
+
+class TenantRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    banco_ref: str
+    cod_empresa: int
+    nome_empresa: str | None = None
+    ativo: bool
