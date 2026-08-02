@@ -56,6 +56,13 @@ class Parada:
     endereco: str
     entregas: tuple[EntregaERP, ...] = field(default_factory=tuple)
 
+    #: Posicao (1-based) na ordem geografica que ``agrupar_por_endereco`` produziu
+    #: na leitura da carga, ANTES de qualquer arraste do operador. Gravada aqui,
+    #: na propria Parada, para sobreviver a reordenacao: se fosse recalculada a
+    #: partir da posicao atual na lista, uma segunda reordenacao apagaria a
+    #: informacao de qual foi a sugestao automatica original.
+    ordem_original: int = 0
+
     # Preenchidos pela geocodificacao (API Central). Ficam vazios ate a consulta.
     latitude: float | None = None
     longitude: float | None = None
@@ -194,7 +201,8 @@ def agrupar_por_endereco(entregas: list[EntregaERP]) -> list[Parada]:
         )
         for (cod_cliente, chave), notas in grupos.items()
     ]
-    return sorted(paradas, key=_ordem_geografica)
+    ordenadas = sorted(paradas, key=_ordem_geografica)
+    return [replace(p, ordem_original=i) for i, p in enumerate(ordenadas, start=1)]
 
 
 def resumir_rota(paradas: list[Parada], transportador: TransportadorRef | None) -> ResumoRota:

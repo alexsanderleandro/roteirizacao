@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import httpx
 
 from app.application.paradas import Parada
+from app.application.rota_final import RotaParaGravar
 
 #: Geocodificar 20 paradas novas leva ~20 s: o Nominatim aceita 1 req/s e a API
 #: respeita esse limite. Do cache e instantaneo.
@@ -25,6 +26,16 @@ TIMEOUT_PADRAO_S = 30.0
 
 class ApiError(RuntimeError):
     """Falha ao falar com a API, com mensagem pronta para a tela."""
+
+
+@dataclass(frozen=True)
+class RotaGravada:
+    """O que a API devolve depois de criar a rota — o essencial para a tela final."""
+
+    id: str
+    codigo: int
+    placa_veiculo: str
+    status: str
 
 
 @dataclass(frozen=True)
@@ -97,6 +108,37 @@ class RoteirizacaoApiClient:
         )
         return _para_coordenada(corpo)
 
+    # ---------------------------------------------------------- tenant/rota
+
+    def resolver_tenant(self, banco_ref: str, cod_empresa: int, nome_empresa: str = "") -> str:
+        """Devolve o tenant_id para (banco_ref, cod_empresa), criando se preciso."""
+        corpo = self._post(
+            "/tenants/resolver",
+            {"banco_ref": banco_ref, "cod_empresa": cod_empresa, "nome_empresa": nome_empresa},
+        )
+        return corpo["id"]
+
+    def criar_rota(self, rota: RotaParaGravar) -> RotaGravada:
+        """Grava a rota e suas entregas. Nasce ROTA_GERADA — sem rascunho no Neon."""
+        corpo = self._post(
+            "/rotas",
+            {
+                "tenant_id": rota.tenant_id,
+                "placa_veiculo": rota.placa_veiculo,
+                "transportador_nome": rota.transportador_nome,
+                "data_abertura": rota.data_abertura.isoformat(),
+                "criado_por_nome": rota.criado_por_nome,
+                "estacao": rota.estacao,
+                "entregas": rota.entregas,
+            },
+        )
+        return RotaGravada(
+            id=corpo["id"],
+            codigo=corpo["codigo"],
+            placa_veiculo=corpo["placa_veiculo"],
+            status=corpo["status"],
+        )
+
     # ---------------------------------------------------------- http
 
     def _post(
@@ -163,4 +205,4 @@ def _mensagem_de_erro(resposta: httpx.Response) -> str:
     return f"API respondeu {resposta.status_code}: {detalhe or resposta.text[:120]}"
 
 
-__all__ = ["ApiError", "Coordenada", "RoteirizacaoApiClient"]
+__all__ = ["ApiError", "Coordenada", "RoteirizacaoApiClient", "RotaGravada"]

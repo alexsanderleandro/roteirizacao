@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     cslogin_xml_path: str = Field("./cslogin.xml", alias="CSLOGIN_XML_PATH")
     log_level: str = Field("INFO", alias="LOG_LEVEL")
 
+    #: Pasta sugerida para salvar o manifesto em PDF. O operador ainda escolhe o
+    #: arquivo pelo dialogo — isto so preenche o ponto de partida.
+    pdf_output_dir: str = Field("~/Documents/Roteirizacao", alias="PDF_OUTPUT_DIR")
+
     # Raio, em metros, dentro do qual o motorista pode marcar a entrega como
     # concluida no Mobile. Definido aqui no Desktop e enviado junto com a rota.
     #
