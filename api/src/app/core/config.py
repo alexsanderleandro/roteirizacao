@@ -5,8 +5,13 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: Chaves que so fazem sentido em desenvolvimento — nunca em produção.
+_JWT_SECRET_FRACOS = {"change-me", "changeme", "secret", ""}
+#: Comprimento minimo recomendado (RFC 7518 §3.2) para uma chave HS256.
+_JWT_SECRET_TAMANHO_MINIMO = 32
 
 
 class Settings(BaseSettings):
@@ -65,6 +70,27 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @model_validator(mode="after")
+    def _recusar_segredo_fraco_fora_de_dev(self) -> Settings:
+        """``change-me`` sem ninguem notar e o jeito mais silencioso de vazar a API inteira.
+
+        Um JWT assinado com chave fraca ou padrao pode ser forjado por qualquer
+        um — quem tiver a chave (publica no repositorio) emite token de
+        ``ADMIN`` para si mesmo. Fora de ``dev``, recusa subir em vez de logar
+        um aviso que ninguem le antes do primeiro incidente.
+        """
+        if self.app_env == "dev":
+            return self
+        fraco = self.jwt_secret.lower() in _JWT_SECRET_FRACOS
+        curto = len(self.jwt_secret) < _JWT_SECRET_TAMANHO_MINIMO
+        if fraco or curto:
+            raise ValueError(
+                f"JWT_SECRET invalido para APP_ENV={self.app_env!r}: precisa de pelo menos "
+                f"{_JWT_SECRET_TAMANHO_MINIMO} caracteres e nao pode ser um valor padrao/fraco "
+                '(gere um com `python -c "import secrets; print(secrets.token_urlsafe(48))"`).'
+            )
+        return self
 
 
 @lru_cache
