@@ -18,12 +18,28 @@ from app.presentation.schemas import RotaCreate, TenantResolveRequest
 # --------------------------------------------------------------------------- #
 
 
-def criar_rota(session: Session, dados: RotaCreate, criado_por: uuid.UUID | None = None) -> Rota:
+def criar_rota(
+    session: Session, dados: RotaCreate, criado_por: uuid.UUID | None = None
+) -> tuple[Rota, bool]:
     """Cria a rota com suas entregas (snapshot) em uma unica transacao.
 
     Nasce com status ROTA_GERADA: e o desktop quem decide quando a rota esta
     pronta para o motorista, entao nao ha rascunho intermediario no banco central.
+
+    Devolve ``(rota, criada)``. Quando ``dados.idempotency_key`` repete uma chave
+    ja gravada — reenvio apos timeout, por exemplo — a rota existente e
+    devolvida com ``criada=False`` em vez de duplicar (mesmo padrao de
+    ``resolver_tenant``: idempotente, tolerante a corrida entre duas estacoes).
     """
+    if dados.idempotency_key is not None:
+        existente = session.scalars(
+            select(Rota)
+            .options(selectinload(Rota.entregas))
+            .where(Rota.idempotency_key == dados.idempotency_key)
+        ).first()
+        if existente is not None:
+            return existente, False
+
     rota = Rota(
         tenant_id=dados.tenant_id,
         placa_veiculo=dados.placa_veiculo,
@@ -35,6 +51,7 @@ def criar_rota(session: Session, dados: RotaCreate, criado_por: uuid.UUID | None
         criado_por=criado_por,
         criado_por_nome=dados.criado_por_nome,
         estacao=dados.estacao,
+        idempotency_key=dados.idempotency_key,
         status=StatusRota.ROTA_GERADA,
     )
     for item in dados.entregas:
@@ -58,9 +75,23 @@ def criar_rota(session: Session, dados: RotaCreate, criado_por: uuid.UUID | None
             )
         )
     session.add(rota)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        # Duas tentativas com a mesma chave colidiram (retry duplo em paralelo,
+        # ou corrida real): a que perdeu so precisa reler o que a outra gravou.
+        session.rollback()
+        if dados.idempotency_key is not None:
+            existente = session.scalars(
+                select(Rota)
+                .options(selectinload(Rota.entregas))
+                .where(Rota.idempotency_key == dados.idempotency_key)
+            ).first()
+            if existente is not None:
+                return existente, False
+        raise
     session.refresh(rota)
-    return rota
+    return rota, True
 
 
 def listar_rotas(

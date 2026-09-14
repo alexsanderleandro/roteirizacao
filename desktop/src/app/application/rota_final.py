@@ -6,6 +6,7 @@ testavel sem Qt e sem rede — mesmo padrao de ``paradas.py`` e ``capacidade.py`
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from datetime import date
 
@@ -23,6 +24,9 @@ class RotaParaGravar:
     data_abertura: date
     criado_por_nome: str
     estacao: str
+    #: Hash deterministico do conteudo da rota — protege contra duplicar ao
+    #: reenviar depois de um timeout. Ver ``_calcular_idempotency_key``.
+    idempotency_key: str
     entregas: list[dict]
 
 
@@ -60,8 +64,27 @@ def montar_rota_para_gravar(
         data_abertura=data_abertura,
         criado_por_nome=usuario,
         estacao=estacao,
+        idempotency_key=_calcular_idempotency_key(
+            tenant_id, transportador.placa, data_abertura, entregas
+        ),
         entregas=entregas,
     )
+
+
+def _calcular_idempotency_key(
+    tenant_id: str, placa_veiculo: str, data_abertura: date, entregas: list[dict]
+) -> str:
+    """Hash estavel do conteudo da rota: mesma rota, mesma chave.
+
+    Clicar duas vezes em "Confirmar e gravar" (ou um retry apos timeout) monta o
+    mesmo payload e produz a mesma chave — a API devolve a rota ja gravada em
+    vez de duplicar. Alterar qualquer nota (adicionar, tirar, remontar) muda o
+    conjunto ``(cod_empresa, numero_nota)`` e portanto a chave: e uma rota
+    diferente de verdade, deve poder ser gravada.
+    """
+    notas = sorted(f"{e['cod_empresa']}:{e['numero_nota']}" for e in entregas)
+    bruto = "|".join([tenant_id, placa_veiculo, data_abertura.isoformat(), *notas])
+    return hashlib.sha256(bruto.encode("utf-8")).hexdigest()
 
 
 def _entregas_da_parada(parada: Parada, sequencia: int, sequencia_original: int) -> list[dict]:

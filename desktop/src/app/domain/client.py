@@ -59,6 +59,11 @@ class RoteirizacaoApiClient:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._token: str | None = None
+        # Guardados para poder reautenticar sozinho quando o token expirar no
+        # meio do expediente (ver ``_requisitar``) sem pedir esses dados de novo
+        # a quem chamou.
+        self._estacao: str = ""
+        self._usuario: str = ""
 
     # ------------------------------------------------------------- auth
 
@@ -69,6 +74,8 @@ class RoteirizacaoApiClient:
                 "APP_API_KEY nao configurada no .env do Desktop. "
                 "Sem ela nao e possivel geocodificar."
             )
+        self._estacao = estacao
+        self._usuario = usuario
         corpo = self._post(
             "/auth/estacao",
             {"chave": self._api_key, "estacao": estacao, "usuario": usuario},
@@ -119,7 +126,12 @@ class RoteirizacaoApiClient:
         return corpo["id"]
 
     def criar_rota(self, rota: RotaParaGravar) -> RotaGravada:
-        """Grava a rota e suas entregas. Nasce ROTA_GERADA — sem rascunho no Neon."""
+        """Grava a rota e suas entregas. Nasce ROTA_GERADA — sem rascunho no Neon.
+
+        ``idempotency_key`` viaja junto: se a resposta se perder num timeout e
+        esta chamada for repetida com o mesmo ``RotaParaGravar``, a API devolve
+        a rota ja gravada em vez de duplicar.
+        """
         corpo = self._post(
             "/rotas",
             {
@@ -129,6 +141,7 @@ class RoteirizacaoApiClient:
                 "data_abertura": rota.data_abertura.isoformat(),
                 "criado_por_nome": rota.criado_por_nome,
                 "estacao": rota.estacao,
+                "idempotency_key": rota.idempotency_key,
                 "entregas": rota.entregas,
             },
         )
@@ -150,7 +163,14 @@ class RoteirizacaoApiClient:
         return self._requisitar("PATCH", caminho, dados, True, None)
 
     def _requisitar(
-        self, metodo: str, caminho: str, dados: dict, autenticado: bool, timeout: float | None
+        self,
+        metodo: str,
+        caminho: str,
+        dados: dict,
+        autenticado: bool,
+        timeout: float | None,
+        *,
+        _retentativa: bool = False,
     ):
         cabecalhos = {}
         if autenticado:
@@ -175,6 +195,16 @@ class RoteirizacaoApiClient:
                 "A API demorou demais para responder. Geocodificar muitos "
                 "enderecos novos leva tempo (1 por segundo)."
             ) from exc
+
+        # Token expirado no meio do expediente (1h de validade — ver
+        # ``ACCESS_TOKEN_EXPIRE_MINUTES``): reautentica com a mesma chave uma
+        # unica vez e repete a chamada, em vez de estourar um erro que faria o
+        # operador achar que a instalacao perdeu acesso. So faz sentido quando a
+        # chamada original ja usava um token (evita loop se o proprio
+        # ``/auth/estacao`` devolver 401 por chave errada).
+        if resposta.status_code == 401 and autenticado and not _retentativa:
+            self.autenticar(self._estacao, self._usuario)
+            return self._requisitar(metodo, caminho, dados, autenticado, timeout, _retentativa=True)
 
         if resposta.status_code >= 400:
             raise ApiError(_mensagem_de_erro(resposta))

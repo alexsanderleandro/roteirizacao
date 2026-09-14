@@ -165,6 +165,10 @@ class RotaCreate(BaseModel):
     #: usuario real dessa tabela) — texto simples, so para rastreabilidade.
     criado_por_nome: str | None = None
     estacao: str | None = None
+    #: Hash deterministico do conteudo da rota, calculado pelo desktop. Reenviar
+    #: a mesma chave (retry apos timeout) devolve a rota ja gravada, sem duplicar.
+    #: None para chamadas que ainda nao mandam a chave.
+    idempotency_key: str | None = Field(default=None, max_length=64)
     entregas: list[EntregaCreate] = Field(default_factory=list)
 
 

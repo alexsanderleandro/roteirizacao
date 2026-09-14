@@ -147,6 +147,42 @@ def test_sem_geocodificar_geo_accuracy_fica_none():
     assert rota.entregas[0]["geo_accuracy"] is None
 
 
+def test_idempotency_key_repete_para_o_mesmo_conteudo():
+    """Reenviar a mesma rota (retry apos timeout) tem que gerar a mesma chave."""
+    paradas = agrupar_por_endereco([_nota("1", "C1")])
+    resumo = resumir_rota(paradas, None)
+
+    def _montar():
+        return montar_rota_para_gravar(
+            tenant_id="t1",
+            resumo=resumo,
+            transportador=_transportador(),
+            data_abertura=date(2026, 7, 16),
+            estacao="SRV/BANCO",
+            usuario="alex",
+        )
+
+    assert _montar().idempotency_key == _montar().idempotency_key
+
+
+def test_idempotency_key_muda_se_as_notas_mudam():
+    """Uma rota com conteudo diferente precisa poder ser gravada — chave diferente."""
+    resumo1 = resumir_rota(agrupar_por_endereco([_nota("1", "C1")]), None)
+    resumo2 = resumir_rota(agrupar_por_endereco([_nota("2", "C1")]), None)
+
+    def _chave(resumo):
+        return montar_rota_para_gravar(
+            tenant_id="t1",
+            resumo=resumo,
+            transportador=_transportador(),
+            data_abertura=date(2026, 7, 16),
+            estacao="SRV/BANCO",
+            usuario="alex",
+        ).idempotency_key
+
+    assert _chave(resumo1) != _chave(resumo2)
+
+
 def test_dados_gerais_da_rota():
     paradas = agrupar_por_endereco([_nota("1", "C1")])
     resumo = resumir_rota(paradas, None)

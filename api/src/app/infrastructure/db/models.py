@@ -159,6 +159,10 @@ class Rota(Base):
     #: hoje esta vazia). Ver migracao 0003.
     criado_por_nome: Mapped[str | None] = mapped_column(sa.String(200))
     estacao: Mapped[str | None] = mapped_column(sa.String(120))
+    #: Hash deterministico do conteudo da rota (tenant+placa+data+notas), enviado
+    #: pelo desktop. Repetir a chave devolve a rota existente em vez de duplicar
+    #: — protege contra reenvio apos timeout. Ver migracao 0004.
+    idempotency_key: Mapped[str | None] = mapped_column(sa.String(64), unique=True)
     criado_em: Mapped[datetime.datetime] = mapped_column(
         sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
