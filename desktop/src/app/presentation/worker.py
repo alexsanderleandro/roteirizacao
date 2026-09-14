@@ -21,6 +21,10 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, Signal, Slot
 
+from app.core.logging import get_logger
+
+log = get_logger(__name__)
+
 
 class _Sinais(QObject):
     """Sinais do worker. QRunnable não é QObject, então eles moram aqui."""
@@ -52,6 +56,7 @@ class Worker(QRunnable):
         try:
             resultado = self._funcao()
         except Exception as exc:  # noqa: BLE001 - a página decide como exibir
+            log.warning("worker.falhou", erro=str(exc), tipo=type(exc).__name__)
             self.sinais.falhou.emit(exc)
         else:
             self.sinais.concluido.emit(resultado)

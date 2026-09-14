@@ -10,7 +10,8 @@ login (é ele que traz a conexão autenticada), então são construídas nesse m
 
 from __future__ import annotations
 
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QMainWindow,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from app import __version__
 from app.application.selecao import SelecaoState, SelecaoUseCase
+from app.core.logging import pasta_logs
 from app.infrastructure.auth.cslogin import push_recent_connection, save_default_connection
 from app.infrastructure.auth.erp_connection import sqlalchemy_url
 from app.infrastructure.erp.repository import SQLAlchemyErpRepository
@@ -101,9 +103,18 @@ class JanelaPrincipal(QMainWindow):
         self._montar_menu_tema()
 
         ajuda = self.menuBar().addMenu("A&juda")
+
+        abrir_logs = QAction("Abrir &pasta de logs", self)
+        abrir_logs.triggered.connect(self._abrir_pasta_logs)
+        ajuda.addAction(abrir_logs)
+
+        ajuda.addSeparator()
         sobre = QAction("&Sobre", self)
         sobre.triggered.connect(self._sobre)
         ajuda.addAction(sobre)
+
+    def _abrir_pasta_logs(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(pasta_logs())))
 
     def _montar_menu_tema(self) -> None:
         """Exibir → Tema, com a opção em vigor marcada."""
