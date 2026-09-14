@@ -1,12 +1,17 @@
 # Sistema de Roteirização e Monitoramento de Entregas — Análise Arquitetural
 
-> **Status:** Proposta para aprovação. Nenhum código de aplicação foi gerado ainda.
-> **Versão do documento:** 0.1 — 2026-06-15
-> **Autor:** Arquitetura (proposta)
+> **Status:** Aprovada e em execução. Desktop e API cobrem hoje o ciclo completo de montagem de
+> rota (login → seleção → montagem → geocodificação → PDF → gravação no banco central); mobile
+> ainda é só o shell da Fase 0. Ver [README.md](../README.md#status) para o status por fase e
+> [AUDITORIA-FASE0.md](AUDITORIA-FASE0.md) para o que mudou desde esta proposta original.
+> **Versão do documento:** 0.2 — 2026-09-14 (texto original de 0.1 preservado abaixo; só o
+> status foi atualizado — decisões tomadas depois estão marcadas inline, como em §8).
+> **Autor:** Arquitetura (proposta original), com anotações de implementação
 
 Este documento contém a análise arquitetural completa solicitada **antes** da geração de
 código: riscos, desafios, custos, tecnologias, modelagem do banco central, comunicação entre
-sistemas e cronograma. A geração da base de código só inicia após aprovação.
+sistemas e cronograma. A geração de código já está em andamento — o texto abaixo é a proposta
+original; § 8 registra as decisões tomadas durante a implementação.
 
 ---
 
@@ -418,6 +423,11 @@ não tinha como ser registrado com honestidade.
    100 m padrão, um ponto em nível de rua nunca permitiria ao motorista marcar a entrega. A `rota`
    levará a tolerância **por entrega**, derivada da `geo_accuracy` — ponto ajustado à mão volta a
    valer a tolerância estrita.
+   > **Pendente (2026-09-14):** ainda não implementado. `geofence_tolerancia_m` existe na
+   > configuração do desktop ([core/config.py](../desktop/src/app/core/config.py)) mas não viaja
+   > no payload de `POST /rotas` nem existe coluna correspondente em `entrega` — hoje nenhuma
+   > tolerância chega ao mobile. Fica para a Fase 6 (mobile), que é quem primeiro precisa do
+   > valor para decidir se libera o botão de confirmar entrega.
 3. **Onde executa o geocode** (resolve a pendência nº 2 do §10): **o desktop dispara, a API executa
    e persiste**. O cache ser central é o que faz o ajuste de um operador valer para todas as
    estações — sem isso, com o ajuste manual virando rotina, cada estação refaria o trabalho.

@@ -1,23 +1,28 @@
-# Desktop — Roteirização (Kivy/KivyMD)
+# Desktop — Roteirização (PySide6)
 
-Aplicativo do operador/gerente. Lê o ERP (read-only), monta e otimiza rotas, gera
-PDF e exibe o painel em tempo real. Clean Architecture.
+Aplicativo do operador/gerente. Lê o ERP (read-only), monta a rota, geocodifica os
+endereços, gera o PDF do manifesto e grava o resultado no banco central. Clean
+Architecture. Migrado de Kivy/KivyMD para PySide6 ao fim da Fase 2 — ver ADR-11 em
+[docs/ARQUITETURA.md](../docs/ARQUITETURA.md#21-adr-11--pyside6-em-vez-de-kivykivymd).
 
 ## Estrutura
 
 ```
 src/app/
-├─ core/             # config (.env), logging, i18n
-├─ domain/           # entidades, enums, regras puras
+├─ core/             # config (.env), logging (structlog, arquivo rotativo)
+├─ domain/           # entidades, enums, regras puras, cliente da API Central
 ├─ application/      # casos de uso + ports (ILicenseValidator, IAuthProvider, IErpDataSource)
 ├─ infrastructure/
-│  ├─ erp/           # leitura ERP (SQL Server/PostgreSQL) — Fase 3
-│  ├─ licensing/     # adapter do .key existente — Fase 2
+│  ├─ erp/           # leitura ERP (SQL Server/PostgreSQL)
+│  ├─ licensing/     # adapter do .key existente
 │  ├─ auth/          # cslogin.xml + verify_user no ERP (adaptado do CSCollectManager)
-│  ├─ api_client/    # cliente httpx da API Central + JWT
-│  └─ pdf/           # ReportLab — Fase 5
-└─ presentation/     # telas Kivy (login, painel, mapa, cards)
+│  └─ pdf/           # manifesto da rota (ReportLab)
+└─ presentation/     # janela PySide6: trilha de 7 etapas + pages/ (login → ... → fechamento)
 ```
+
+> `domain/client.py` (o cliente httpx da API Central) é infraestrutura, não domínio — mora ali
+> por enquanto; mover para o `infrastructure/` correspondente é debito técnico conhecido, não
+> uma decisão de arquitetura.
 
 ## Autenticação (reuso CEOSoftware)
 

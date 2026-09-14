@@ -55,9 +55,19 @@ Se estiver na raiz do repositorio, use a venv da API e o `alembic.ini` da raiz:
 .\api\.venv\Scripts\python.exe -m alembic stamp 0001
 ```
 
-> ⚠️ **Não** rode `alembic upgrade head` contra o Neon agora — o schema já existe.
-> O `upgrade()` da `0001` serve para reconstruir o schema do zero em bancos novos
-> (CI, branch de dev) e é idempotente.
+> ⚠️ Isso vale só para a **0001** (o baseline, já aplicado manualmente via
+> `infra/sql/001_schema.sql` — rodar o `upgrade()` dela de novo recriaria o schema do zero).
+> As migrações seguintes (**0002+**) são incrementais de verdade: rode
+> `alembic upgrade head` normalmente para aplicá-las contra o Neon.
 
 A partir da **Fase 1**, os models ORM entram em `infrastructure/db/models.py` e as
 mudanças de schema passam a ser geradas por `alembic revision --autogenerate`.
+
+## Migrações aplicadas
+
+| Rev. | O que mudou |
+|---|---|
+| 0001 | Baseline — schema completo (stamp, não upgrade) |
+| 0002 | `geo_accuracy` ganha o valor `RUA` (faltava no enum original) |
+| 0003 | `rota.criado_por_nome` e `rota.estacao` — rastreabilidade sem FK para `usuario_painel` |
+| 0004 | `rota.idempotency_key` — reenviar `POST /rotas` após timeout não duplica a rota |

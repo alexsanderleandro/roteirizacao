@@ -18,11 +18,22 @@ Demais pastas:
 | 0 | Fundação: esqueleto dos 3 projetos, infra docker, CI, schema no Neon | ✅ concluída |
 | 1 | API base: Alembic, JWT, CRUD rota/entrega | ✅ concluída |
 | — | **Auditoria e limpeza** do que existe | ✅ concluída — ver [docs/AUDITORIA-FASE0.md](docs/AUDITORIA-FASE0.md) |
-| 2 | Desktop: login e seleção (base → empresas → transportador → cargas) | ⏭️ próxima, aguardando aprovação |
-| 3+ | Montagem da rota, PDF, mobile, tempo real | pendente |
+| 2 | Desktop: login e seleção (base → empresas → transportador → cargas) | ✅ concluída |
+| 3 | Desktop: montagem da rota (cards por parada, capacidade do veículo) | ✅ concluída |
+| 4 | Desktop: geocodificação + ajuste de pino + reordenação por arraste | ✅ concluída |
+| 5 | Desktop: identificação da rota, PDF e gravação no Neon | ✅ concluída |
+| 6+ | Mobile (app do motorista), tempo real fim-a-fim | pendente |
 
-A auditoria lista o que foi corrigido, o que ficou parqueado para fases futuras e os pontos que
-ainda dependem de validação contra a base real do ERP. Passo a passo de setup em [SETUP.md](SETUP.md).
+> A numeração de fases deste README segue a ordem em que o código foi entregue; o roadmap do
+> [docs/ARQUITETURA.md](docs/ARQUITETURA.md#8-roadmap-de-desenvolvimento-fases) foi escrito antes
+> da Fase 3 e divide o mesmo trabalho de forma um pouco diferente (lá, "Fase 4 — Geo + otimização"
+> e "Fase 5 — PDF + GERAR ROTA" correspondem ao que aqui são as Fases 4 e 5).
+
+O app mobile (`mobile/`) ainda é só o shell da Fase 0 (nenhuma tela real); o desktop cobre hoje o
+ciclo completo de montar uma rota, geocodificar, ajustar no mapa e gravar no banco central com
+manifesto em PDF. A auditoria lista o que foi corrigido, o que ficou parqueado para fases futuras
+e os pontos que ainda dependem de validação contra a base real do ERP. Passo a passo de setup em
+[SETUP.md](SETUP.md).
 
 > Mecanismos de licença (`.key`) e login (`cslogin.xml`) reutilizados dos projetos
 > CSCollectLicence/CSCollectManager via *adapter* — o login já foi adaptado em
