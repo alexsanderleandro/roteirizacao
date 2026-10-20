@@ -2,7 +2,7 @@
 
 Sistema de roteirização e monitoramento de entregas, composto por três aplicações:
 
-- **`desktop/`** — Aplicativo de roteirização (Python 3.13, PySide6). Lê o ERP (SQL Server/PostgreSQL), monta e otimiza rotas, gera PDF e exibe o painel de monitoramento em tempo real.
+- **`desktop/`** — Aplicativo de roteirização (Python 3.13, PySide6). Lê o ERP (SQL Server), monta a rota com uma parada por endereço, geocodifica, permite ajustar pino e ordem no mapa, grava no banco central e gera o manifesto em PDF. Otimização automática da sequência e painel em tempo real ainda não existem.
 - **`api/`** — API Central (FastAPI). Único ponto de escrita no banco central, JWT, REST e WebSocket.
 - **`mobile/`** — App do motorista (Flutter/Dart). Recebe a rota, registra status e envia posição GPS em tempo real.
 
@@ -22,6 +22,7 @@ Demais pastas:
 | 3 | Desktop: montagem da rota (cards por parada, capacidade do veículo) | ✅ concluída |
 | 4 | Desktop: geocodificação + ajuste de pino + reordenação por arraste | ✅ concluída |
 | 5 | Desktop: identificação da rota, PDF e gravação no Neon | ✅ concluída |
+| — | **Etapa 1 da profissionalização:** correções críticas de segurança e robustez (API e desktop) | ✅ concluída |
 | 6+ | Mobile (app do motorista), tempo real fim-a-fim | pendente |
 
 > A numeração de fases deste README segue a ordem em que o código foi entregue; o roadmap do

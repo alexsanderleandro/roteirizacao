@@ -1,4 +1,5 @@
-"""Janela principal: assistente base → login → empresas → transportador → cargas.
+"""Janela principal: assistente base → login → empresas → transportador → cargas →
+montagem → fechamento.
 
 A janela é a única que conhece a ordem das etapas. Cada página emite ``avancou``
 ou ``voltou`` e não sabe quem vem depois — trocar a ordem, ou inserir uma etapa,
