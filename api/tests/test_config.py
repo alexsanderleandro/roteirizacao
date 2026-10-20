@@ -10,7 +10,7 @@ _URLS = {
 
 
 def test_postgresql_urls_default_to_psycopg_driver() -> None:
-    settings = Settings(**_URLS)
+    settings = Settings(_env_file=None, **_URLS, APP_ENV="dev")
 
     assert settings.database_url.startswith("postgresql+psycopg://")
     assert settings.migration_database_url.startswith("postgresql+psycopg://")

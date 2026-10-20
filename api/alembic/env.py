@@ -1,8 +1,9 @@
 """Ambiente de migracao do Alembic.
 
 A URL vem de ``MIGRATION_DATABASE_URL`` (endpoint DIRECT do Neon, sem -pooler).
-``target_metadata`` aponta para ``Base.metadata`` — vazio na Fase 0, populado pelos
-models ORM na Fase 1 (a partir dai o autogenerate funciona).
+``target_metadata`` aponta para ``Base.metadata``, populado pelo import dos models
+abaixo — sem ele o metadata fica vazio e um ``--autogenerate`` proporia apagar
+todas as tabelas.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+import app.infrastructure.db.models  # noqa: F401 — registra as tabelas no metadata
 from app.core.config import get_settings
 from app.infrastructure.db.base import Base
 

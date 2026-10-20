@@ -1,8 +1,4 @@
-"""Ponto de entrada da API Central (FastAPI).
-
-Fase 0: app, CORS, logging e healthcheck. Os routers de dominio (auth, rotas,
-entregas, websocket) entram na Fase 1.
-"""
+"""Ponto de entrada da API Central (FastAPI): middlewares, handlers de erro e routers."""
 
 from __future__ import annotations
 
@@ -14,15 +10,17 @@ import structlog
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import IntegrityError
 
 from app import __version__
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
+from app.core.rate_limit import limiter
 from app.presentation import auth, entregas, geocode, health, rotas, tenants
 
 settings = get_settings()
-configure_logging(settings.log_level)
+configure_logging(settings.log_level, json=settings.app_env != "dev")
 log = get_logger(__name__)
 
 #: Cabecalho correlacionando um erro no desktop/mobile com a entrada de log
@@ -45,6 +43,8 @@ def create_app() -> FastAPI:
         description="Unico ponto de escrita no banco central. REST + WebSocket, JWT.",
         lifespan=lifespan,
     )
+
+    app.state.limiter = limiter
 
     app.add_middleware(
         CORSMiddleware,
@@ -87,6 +87,20 @@ def create_app() -> FastAPI:
             # resposta que retorna normalmente) — repetido aqui para o cabecalho
             # existir tambem quando a rota estoura excecao.
             headers={CABECALHO_REQUEST_ID: request_id},
+        )
+
+    @app.exception_handler(RateLimitExceeded)
+    async def rate_limit_handler(request: Request, _exc: RateLimitExceeded) -> JSONResponse:
+        """Excesso de tentativas num endpoint de autenticacao (ver ``core/rate_limit.py``)."""
+        request_id = structlog.contextvars.get_contextvars().get("request_id", "")
+        log.warning("api.rate_limit", path=request.url.path)
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": "Muitas tentativas seguidas. Aguarde um minuto e tente de novo.",
+                "request_id": request_id,
+            },
+            headers={CABECALHO_REQUEST_ID: request_id, "Retry-After": "60"},
         )
 
     @app.exception_handler(Exception)

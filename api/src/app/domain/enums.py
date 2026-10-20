@@ -11,6 +11,12 @@ class PerfilUsuario(StrEnum):
     ADMIN = "ADMIN"
 
 
+#: Perfil gravado no token do app do motorista. Fica fora de ``PerfilUsuario``
+#: porque aquele enum espelha o tipo ``perfil_usuario`` do banco, que so cobre
+#: quem usa o painel — o motorista mora em outra tabela.
+PERFIL_MOTORISTA = "MOTORISTA"
+
+
 class PlataformaDevice(StrEnum):
     ANDROID = "ANDROID"
     IOS = "IOS"

@@ -7,7 +7,7 @@ import uuid
 import pytest
 from pydantic import ValidationError
 
-from app.domain.enums import GeoAccuracy, OrigemEvento, StatusEntrega
+from app.domain.enums import GeoAccuracy, StatusEntrega
 from app.presentation.schemas import (
     EntregaCreate,
     EntregaStatusUpdate,
@@ -47,8 +47,13 @@ def test_entrega_create_exige_sequencia() -> None:
 def test_entrega_status_update_defaults() -> None:
     upd = EntregaStatusUpdate(status="CONCLUIDA")
     assert upd.status is StatusEntrega.CONCLUIDA
-    assert upd.origem is OrigemEvento.MOBILE
     assert upd.latitude is None
+
+
+def test_entrega_status_update_ignora_origem_do_cliente() -> None:
+    """A origem do historico vem do token; o corpo nao pode se declarar PAINEL."""
+    upd = EntregaStatusUpdate(status="CONCLUIDA", origem="PAINEL")
+    assert not hasattr(upd, "origem")
 
 
 def test_entrega_status_update_status_invalido() -> None:

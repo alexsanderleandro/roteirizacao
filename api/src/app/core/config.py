@@ -48,9 +48,17 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = Field(30, alias="REFRESH_TOKEN_EXPIRE_DAYS")
 
     # App
-    app_env: str = Field("dev", alias="APP_ENV")
+    #: ``prod`` por padrao: esquecer a variavel no servidor tem que cair no modo
+    #: estrito (segredo forte obrigatorio, log em JSON), nunca no permissivo.
+    #: Desenvolvimento declara ``APP_ENV=dev`` no ``.env``.
+    app_env: str = Field("prod", alias="APP_ENV")
     log_level: str = Field("INFO", alias="LOG_LEVEL")
     cors_origins: str = Field("http://localhost", alias="CORS_ORIGINS")
+
+    #: Tentativas por IP nos endpoints de autenticacao (sintaxe do ``limits``:
+    #: "20/minute", "100/hour"). Folgado o bastante para varias estacoes de um
+    #: mesmo cliente saindo pelo mesmo IP de NAT.
+    rate_limit_auth: str = Field("20/minute", alias="RATE_LIMIT_AUTH")
 
     # Servicos de geo
     osrm_base_url: str = Field("http://localhost:5000", alias="OSRM_BASE_URL")
