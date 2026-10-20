@@ -15,6 +15,8 @@ from typing import Any
 from PySide6.QtCore import Qt, QThreadPool, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QAbstractButton,
+    QAbstractItemView,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -23,6 +25,12 @@ from PySide6.QtWidgets import (
 )
 
 from app.presentation.worker import Worker
+
+#: O que trava enquanto a pagina espera uma consulta: o que dispara acao (botoes),
+#: o que muda a selecao ou a ordem (tabelas e listas) e o mapa (arrastar pino).
+#: Campos de texto e data ficam livres — trava-los no meio da digitacao roubaria
+#: o foco a cada tecla.
+_TIPOS_TRAVADOS = (QAbstractButton, QAbstractItemView)
 
 
 class PaginaAssistente(QWidget):
@@ -48,6 +56,10 @@ class PaginaAssistente(QWidget):
         # Workers em andamento. Sem esta referencia o Python coleta o objeto e o
         # resultado nunca chega (ver o comentario em worker.py).
         self._ativos: set[Worker] = set()
+        # Quantas execucoes estao em andamento e quais widgets a primeira travou
+        # (para devolver cada um ao estado em que estava, nao a "habilitado").
+        self._ocupacoes = 0
+        self._travados: list[QWidget] = []
 
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(24, 20, 24, 16)
@@ -116,12 +128,20 @@ class PaginaAssistente(QWidget):
         *,
         mensagem: str = "Consultando o ERP...",
         ao_falhar: Callable[[Exception], None] | None = None,
+        exclusivo: bool = True,
     ) -> None:
         """Roda ``funcao`` fora da UI e entrega o resultado a ``ao_concluir``.
 
         Durante a espera a janela continua respondendo, o cursor vira ampulheta e
-        os botões ficam desabilitados para não disparar duas consultas.
+        botões, tabelas e mapa ficam travados para não disparar duas consultas.
+
+        ``exclusivo`` (padrão): um pedido feito enquanto outro está em andamento é
+        ignorado — cobre o Enter duplo no login e o clique duplo em "gravar".
+        Quem precisa refazer a consulta com parâmetro novo (troca de data) passa
+        ``False`` e descarta por conta própria o resultado que chegar atrasado.
         """
+        if exclusivo and self._ocupacoes:
+            return
         self.limpar_mensagem()
         self._definir_ocupado(True, mensagem)
 
@@ -149,15 +169,43 @@ class PaginaAssistente(QWidget):
         else:
             self.erro(str(exc))
 
+    @property
+    def esta_ocupada(self) -> bool:
+        return self._ocupacoes > 0
+
     def _definir_ocupado(self, ocupado: bool, mensagem: str) -> None:
-        self.setCursor(Qt.CursorShape.WaitCursor if ocupado else Qt.CursorShape.ArrowCursor)
-        self.botao_avancar.setEnabled(not ocupado)
-        self.botao_voltar.setEnabled(not ocupado)
+        if ocupado:
+            self._ocupacoes += 1
+            if self._ocupacoes == 1:
+                self.setCursor(Qt.CursorShape.WaitCursor)
+                self._travados = [w for w in self._controles() if w.isEnabled()]
+                for widget in self._travados:
+                    widget.setEnabled(False)
+        else:
+            self._ocupacoes = max(0, self._ocupacoes - 1)
+            if self._ocupacoes == 0:
+                self.setCursor(Qt.CursorShape.ArrowCursor)
+                # Devolve so o que estava habilitado antes: um "Nova rota" que so
+                # libera apos gravar nao pode acender porque uma consulta falhou.
+                for widget in self._travados:
+                    widget.setEnabled(True)
+                self._travados = []
         self.ocupado.emit(mensagem)
+
+    def _controles(self) -> list[QWidget]:
+        return [
+            w
+            for w in self.findChildren(QWidget)
+            # Por nome, para a base nao depender do QtWebEngine.
+            if isinstance(w, _TIPOS_TRAVADOS) or w.inherits("QWebEngineView")
+        ]
 
     # ---------------------------------------------------------------- avançar
 
     def _ao_avancar(self) -> None:
+        # Duplo clique na tabela e Enter chegam aqui mesmo com o botão travado.
+        if self.esta_ocupada:
+            return
         escolha = self.validar()
         if escolha is _INVALIDO:
             return

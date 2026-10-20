@@ -65,6 +65,7 @@ class FechamentoPage(PaginaAssistente):
         self._resumo = resumo
         self._rota_gravada = None
         self._caminho_pdf = None
+        self.botao_gravar.setEnabled(True)
         self.botao_avancar.setEnabled(False)
         self.botao_abrir_pdf.setEnabled(False)
         self.rotulo_resultado.setText("")
@@ -112,9 +113,9 @@ class FechamentoPage(PaginaAssistente):
         cliente = self._cliente
 
         sessao = self._state.session
-        empresa = self._state.empresas[0] if self._state.empresas else None
-        if sessao is None or empresa is None:
-            raise ApiError("Sessão ou empresa não disponível para gravar a rota.")
+        if sessao is None:
+            raise ApiError("Sessão não disponível para gravar a rota.")
+        empresa = self._state.empresa_da_carga()
 
         banco_ref = f"{sessao.connection.server}/{sessao.connection.database}"
         tenant_id = cliente.resolver_tenant(banco_ref, int(empresa.code), empresa.name)
@@ -131,6 +132,8 @@ class FechamentoPage(PaginaAssistente):
 
     def _gravado_com_sucesso(self, rota: RotaGravada) -> None:
         self._rota_gravada = rota
+        # Gravada e gravada: um segundo clique so reabriria o dialogo do PDF.
+        self.botao_gravar.setEnabled(False)
         self.informacao(f"Rota {rota.codigo} gravada. Gerando o manifesto em PDF...")
         self._gerar_pdf(rota)
 

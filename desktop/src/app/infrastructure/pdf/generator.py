@@ -13,6 +13,7 @@ do nome completo para confirmar que chegou no lugar certo.
 from __future__ import annotations
 
 from datetime import date
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -25,6 +26,10 @@ from app.application.paradas import Parada, ResumoRota
 #: Mesmo azul do cabeçalho no app mobile e no realce da UI — identidade única.
 _COR_CABECALHO = colors.HexColor("#1A365D")
 _COR_LINHA_ALTERNADA = colors.HexColor("#F7FAFC")
+
+# ``Paragraph`` interpreta marcacao (<b>, <i>, &amp;). Todo texto vindo do ERP
+# passa por ``escape``: um "<" ou "&" num nome de cliente quebraria a geracao do
+# manifesto — ou viraria marcacao no documento do motorista.
 
 
 class ManifestoPdfGenerator:
@@ -70,7 +75,7 @@ class ManifestoPdfGenerator:
         historia.append(Paragraph(f"Manifesto de Carga — Rota {codigo_rota}", estilo_titulo))
         historia.append(
             Paragraph(
-                f"<b>Placa:</b> {transportador.placa} — {transportador.nome} | "
+                f"<b>Placa:</b> {escape(transportador.placa)} — {escape(transportador.nome)} | "
                 f"<b>Data:</b> {data_abertura.strftime('%d/%m/%Y')} | "
                 f"<b>Paradas:</b> {len(resumo.liberadas)} | "
                 f"<b>Peso total:</b> {resumo.peso_rota:,.0f} kg".replace(",", "."),
@@ -126,13 +131,13 @@ def _tabela_paradas(paradas: tuple[Parada, ...], estilos, *, mostrar_motivo: boo
             Paragraph(str(i), estilo_celula),
             # Nome completo: o documento fica com o motorista, que precisa
             # reconhecer o cliente para confirmar a entrega no lugar certo.
-            Paragraph(parada.cliente_nome, estilo_celula),
-            Paragraph(parada.endereco, estilo_celula),
+            Paragraph(escape(parada.cliente_nome), estilo_celula),
+            Paragraph(escape(parada.endereco), estilo_celula),
             Paragraph(quantidade, estilo_celula),
             Paragraph(f"{parada.peso_bruto:.2f}", estilo_celula),
         ]
         if mostrar_motivo:
-            linha.append(Paragraph(parada.motivo_bloqueio, estilo_celula))
+            linha.append(Paragraph(escape(parada.motivo_bloqueio), estilo_celula))
         linhas.append(linha)
 
     tabela = Table(linhas, colWidths=larguras, repeatRows=1)

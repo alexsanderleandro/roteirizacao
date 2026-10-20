@@ -250,6 +250,7 @@ class JanelaPrincipal(QMainWindow):
         self._ir_para(_CARGAS)
 
     def _carga_escolhida(self, carga) -> None:
+        self.state.carga = carga
         self.pagina_montagem.definir_carga(carga)
         self._ir_para(_MONTAGEM)
 

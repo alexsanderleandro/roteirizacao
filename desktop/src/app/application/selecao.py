@@ -51,6 +51,8 @@ class SelecaoState:
     empresas: list[CompanyRef] = field(default_factory=list)
     transportador: TransportadorRef | None = None
     data: date = field(default_factory=date.today)
+    #: Carga escolhida na tela de cargas — uma rota e sempre uma carga.
+    carga: CargaRef | None = None
 
     @property
     def codigos_empresas(self) -> list[int]:
@@ -66,6 +68,27 @@ class SelecaoState:
     def limpar_a_partir_de_empresas(self) -> None:
         """Trocar as empresas invalida transportador (e, por tabela, as cargas)."""
         self.transportador = None
+        self.carga = None
+
+    def empresa_da_carga(self) -> CompanyRef:
+        """Empresa dona da carga escolhida — e ela que define o tenant da rota.
+
+        Nao e ``empresas[0]``: com varias empresas marcadas, a carga pode ser de
+        qualquer uma delas, e a rota iria parar no tenant da primeira da lista.
+        """
+        if self.carga is None:
+            raise SelecaoError("Nenhuma carga selecionada.")
+        for empresa in self.empresas:
+            try:
+                codigo = int(str(empresa.code).strip())
+            except ValueError:
+                continue
+            if codigo == self.carga.cod_empresa:
+                return empresa
+        raise SelecaoError(
+            f"A empresa {self.carga.cod_empresa} da carga {self.carga.cod_carga} "
+            "nao esta entre as empresas marcadas."
+        )
 
 
 class SelecaoUseCase:
