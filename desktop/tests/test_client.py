@@ -87,3 +87,34 @@ def test_401_apos_retentativa_nao_insiste_de_novo(monkeypatch: pytest.MonkeyPatc
 
     # Uma reautenticacao automatica, nao um loop infinito.
     assert chamadas["n"] == 2
+
+
+def test_toda_chamada_informa_a_versao_do_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A API anota a versao no log/Sentry e pode recusar uma versao velha (426)."""
+    from app import __version__
+
+    versoes: list[str | None] = []
+
+    def fake_request(metodo, url, json, headers, timeout):
+        versoes.append(headers.get("X-App-Version"))
+        return _RespostaFake(200, {"access_token": "t", "id": "ok"})
+
+    monkeypatch.setattr(client_module.httpx, "request", fake_request)
+
+    cliente = RoteirizacaoApiClient("http://api", "chave")
+    cliente.autenticar(estacao="PDV-01")
+    cliente._post("/algo", {})
+
+    assert versoes == [f"desktop/{__version__}"] * 2
+
+
+def test_versao_recusada_mostra_o_pedido_de_atualizacao(monkeypatch: pytest.MonkeyPatch) -> None:
+    pedido = "Esta versao do aplicativo (0.1.0) nao e mais aceita. Atualize para a 0.2.0."
+
+    def fake_request(metodo, url, json, headers, timeout):
+        return _RespostaFake(426, {"detail": pedido})
+
+    monkeypatch.setattr(client_module.httpx, "request", fake_request)
+
+    with pytest.raises(ApiError, match="Atualize para a 0.2.0"):
+        RoteirizacaoApiClient("http://api", "chave").autenticar(estacao="PDV-01")

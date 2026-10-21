@@ -19,6 +19,7 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
 from app.core.observabilidade import configurar_sentry
 from app.core.rate_limit import limiter
+from app.core.versao_cliente import CABECALHO_VERSAO, abaixo_do_minimo, interpretar
 from app.presentation import auth, entregas, geocode, health, rotas, tenants
 
 settings = get_settings()
@@ -56,6 +57,39 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # Registrado antes do request-id: o Starlette poe o ultimo middleware por
+    # fora, entao o 426 daqui tambem sai com o X-Request-Id.
+    @app.middleware("http")
+    async def versao_cliente_middleware(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """Anota a versao do app nos logs/Sentry e recusa versao abaixo da minima."""
+        lida = interpretar(request.headers.get(CABECALHO_VERSAO))
+        if lida is None:  # sem cabecalho (curl, health check, app antigo): segue
+            return await call_next(request)
+
+        nome_app, versao = lida
+        texto_versao = ".".join(map(str, versao))
+        structlog.contextvars.bind_contextvars(app=nome_app, app_versao=texto_versao)
+        sentry_sdk.set_tag("app_versao", f"{nome_app}/{texto_versao}")
+
+        minimo = {
+            "desktop": settings.versao_minima_desktop,
+            "mobile": settings.versao_minima_mobile,
+        }.get(nome_app, "")
+        if abaixo_do_minimo(versao, minimo):
+            log.warning("api.versao_recusada", minimo=minimo)
+            return JSONResponse(
+                status_code=426,
+                content={
+                    "detail": (
+                        f"Esta versao do aplicativo ({texto_versao}) nao e mais aceita. "
+                        f"Atualize para a {minimo} ou mais nova."
+                    )
+                },
+            )
+        return await call_next(request)
 
     @app.middleware("http")
     async def request_id_middleware(

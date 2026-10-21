@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     #: Projeto do Sentry (plano gratuito). Vazio = nada e enviado.
     sentry_dsn: str = Field("", alias="SENTRY_DSN")
 
+    #: Versao minima aceita de cada app (cabecalho X-App-Version). Abaixo dela a
+    #: API responde 426 pedindo atualizacao. Vazio = aceita qualquer versao.
+    versao_minima_desktop: str = Field("", alias="VERSAO_MINIMA_DESKTOP")
+    versao_minima_mobile: str = Field("", alias="VERSAO_MINIMA_MOBILE")
+
     # Servicos de geo
     osrm_base_url: str = Field("http://localhost:5000", alias="OSRM_BASE_URL")
 
