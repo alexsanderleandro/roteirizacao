@@ -167,4 +167,4 @@ Os valores mudam; confira na hora de contratar.
 | Render free | 750 h/mês **por workspace** (dá para 1 serviço ligado 24 h); hiberna após 15 min; sem disco persistente | segundo serviço sempre ligado, ou se o keep-alive falhar com frequência (Starter ~US$ 7/mês) |
 | Neon free | 0,5 GB de armazenamento; 100 CU-hora/mês; hiberna após 5 min | telemetria GPS do motorista (Etapa 3) vai exigir retenção para caber |
 | Sentry Developer | cota mensal de eventos; 1 usuário | equipe maior ou volume alto de erros |
-| GitHub Actions | ilimitado em repositório **público** (o atual); 2.000 min/mês se virar privado | — |
+| GitHub Actions | 2.000 min/mês em repositório privado (o job Windows do desktop conta em dobro); uma rodada completa do CI gasta ~17 min | mais de ~100 rodadas/mês |

@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    # etapa-*: cada etapa da profissionalizacao roda o CI ja no push, antes do PR.
+    branches: [main, develop, "etapa-*"]
   pull_request:
 
 permissions:
