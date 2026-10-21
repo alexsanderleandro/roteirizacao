@@ -10,6 +10,8 @@ gratuito; os limites estão no fim do documento.
 | Migrações | GitHub Actions, workflow manual "Migrar banco (Neon)" | R$ 0 |
 | Manter acordada | UptimeRobot, monitor HTTP a cada 5 min | R$ 0 |
 | Erros | Sentry, plano *Developer* | R$ 0 |
+| Fotos e assinaturas | Backblaze B2, 10 GB grátis (sem cartão) | R$ 0 até ~2 meses de fotos; depois centavos de dólar/mês |
+| Limpeza diária | GitHub Actions, workflow "Manutencao diaria" | R$ 0 |
 
 ---
 
@@ -98,6 +100,38 @@ Uma chave revogada derruba a estação em até 1 hora (validade do token de aces
    - `https://<servico>.onrender.com/health/db` → `{"status":"ok","db":"up"}`.
 3. Novos deploys acontecem sozinhos a cada push na `main` que altere `api/`.
 
+## 4.1 Bucket de comprovantes (Backblaze B2)
+
+Fotos e assinaturas da entrega vão do celular direto para o bucket; a API só assina as URLs.
+
+1. Crie uma conta em <https://www.backblaze.com/b2> (10 GB grátis, sem cartão).
+2. *Buckets* → **Create a Bucket**: nome ex. `roteirizacao-comprovantes`, **Private**.
+3. No bucket, *Lifecycle Settings* → **Use custom lifecycle rules**: caminho em branco,
+   *Days Till Hide* = **180** e *Days Till Delete* = **1** (decisão D6). É essa regra que
+   apaga as fotos; a API não faz isso.
+4. *Application Keys* → **Add a New Application Key**, restrita a esse bucket, com
+   leitura e escrita. Anote o *keyID* e a *applicationKey* (aparece uma vez).
+5. Na página do bucket, anote o **Endpoint** (ex.: `s3.us-east-005.backblazeb2.com`); a
+   região é o trecho do meio (`us-east-005`).
+6. No Render, preencha:
+   - `ARMAZENAMENTO_ENDPOINT` = `https://` + endpoint;
+   - `ARMAZENAMENTO_REGIAO`, `ARMAZENAMENTO_BUCKET`;
+   - `ARMAZENAMENTO_CHAVE_ID` = keyID, `ARMAZENAMENTO_CHAVE_SECRETA` = applicationKey.
+
+Sem essas variáveis o app ainda registra a entrega, mas o envio da foto responde 503 e o
+comprovante fica "pendente" no painel.
+
+## 4.2 Limpeza diária
+
+O workflow **Manutencao diaria** chama `POST /admin/manutencao` às 04:00 (Brasília) e apaga
+posições GPS com mais de 60 dias. No GitHub, crie os secrets:
+
+- `API_URL` — `https://<servico>.onrender.com`;
+- `ADMIN_CHAVE` — o valor que o Render gerou para `ADMIN_CHAVE` (painel do serviço →
+  *Environment*).
+
+Enquanto os dois não existirem, o workflow termina sem fazer nada.
+
 ## 5. Manter acordada (UptimeRobot)
 
 O Render gratuito hiberna após 15 min sem tráfego e leva ~1 min para acordar.
@@ -133,4 +167,4 @@ Os valores mudam; confira na hora de contratar.
 | Render free | 750 h/mês **por workspace** (dá para 1 serviço ligado 24 h); hiberna após 15 min; sem disco persistente | segundo serviço sempre ligado, ou se o keep-alive falhar com frequência (Starter ~US$ 7/mês) |
 | Neon free | 0,5 GB de armazenamento; 100 CU-hora/mês; hiberna após 5 min | telemetria GPS do motorista (Etapa 3) vai exigir retenção para caber |
 | Sentry Developer | cota mensal de eventos; 1 usuário | equipe maior ou volume alto de erros |
-| GitHub Actions | 2.000 min/mês em repositório privado (Windows conta em dobro) | — |
+| GitHub Actions | ilimitado em repositório **público** (o atual); 2.000 min/mês se virar privado | — |

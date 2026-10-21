@@ -29,6 +29,20 @@ services:
         sync: false
       - key: NOMINATIM_USER_AGENT
         sync: false
+      # Comprovantes no Backblaze B2 (docs/DEPLOY.md, "Bucket de comprovantes").
+      - key: ARMAZENAMENTO_ENDPOINT
+        sync: false
+      - key: ARMAZENAMENTO_REGIAO
+        sync: false
+      - key: ARMAZENAMENTO_BUCKET
+        sync: false
+      - key: ARMAZENAMENTO_CHAVE_ID
+        sync: false
+      - key: ARMAZENAMENTO_CHAVE_SECRETA
+        sync: false
+      # Mesma chave no secret ADMIN_CHAVE do GitHub (rotina diaria).
+      - key: ADMIN_CHAVE
+        generateValue: true
       # Gerado pelo Render (base64 de 256 bits) — nunca sai do painel.
       - key: JWT_SECRET
         generateValue: true

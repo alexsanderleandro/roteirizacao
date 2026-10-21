@@ -24,7 +24,8 @@ Demais pastas:
 | 5 | Desktop: identificação da rota, PDF e gravação no Neon | ✅ concluída |
 | — | **Etapa 1 da profissionalização:** correções críticas de segurança e robustez (API e desktop) | ✅ concluída |
 | — | **Etapa 2:** fundação de produção — uv.lock, Python 3.13, CI completo, Docker + Render, Sentry, chave de estação por licenciado — ver [docs/DEPLOY.md](docs/DEPLOY.md) | ✅ código pronto; deploy depende das contas |
-| 6+ | Mobile (app do motorista), tempo real fim-a-fim | pendente |
+| — | **Etapa 3:** API do motorista (QR, entrega com foto e assinatura, ocorrências, telemetria) e painel ao vivo — contrato aprovado | ✅ código pronto |
+| 6+ | Mobile (app do motorista) — Etapa 4 | pendente |
 
 > A numeração de fases deste README segue a ordem em que o código foi entregue; o roadmap do
 > [docs/ARQUITETURA.md](docs/ARQUITETURA.md#8-roadmap-de-desenvolvimento-fases) foi escrito antes

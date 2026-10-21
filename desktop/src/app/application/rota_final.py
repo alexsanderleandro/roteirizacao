@@ -28,6 +28,9 @@ class RotaParaGravar:
     #: reenviar depois de um timeout. Ver ``_calcular_idempotency_key``.
     idempotency_key: str
     entregas: list[dict]
+    #: GEOFENCE_TOLERANCIA_M: raio das paradas com ponto exato ou ajustado a mao.
+    #: A API deriva dele o raio das demais precisoes.
+    raio_base_m: int = 100
 
 
 def montar_rota_para_gravar(
@@ -37,6 +40,7 @@ def montar_rota_para_gravar(
     data_abertura: date,
     estacao: str,
     usuario: str,
+    raio_base_m: int = 100,
 ) -> RotaParaGravar:
     """Converte o ``ResumoRota`` da tela no payload que a API espera.
 
@@ -68,6 +72,7 @@ def montar_rota_para_gravar(
             tenant_id, transportador.placa, data_abertura, entregas
         ),
         entregas=entregas,
+        raio_base_m=raio_base_m,
     )
 
 
@@ -103,9 +108,21 @@ def _entregas_da_parada(parada: Parada, sequencia: int, sequencia_original: int)
             "latitude": parada.latitude,
             "longitude": parada.longitude,
             "geo_accuracy": parada.accuracy or None,
+            # O que o motorista ve na parada (app da Etapa 3). Cortados no tamanho
+            # das colunas da API: um cadastro longo no ERP nao pode barrar a rota.
+            "cliente_nome": _cortar(entrega.cliente_nome, 200),
+            "bairro": _cortar(entrega.bairro, 120),
+            "cidade": _cortar(entrega.cidade, 120),
+            "uf": _cortar(entrega.uf, 2),
+            "peso_kg": entrega.peso_bruto,
         }
         for entrega in parada.entregas
     ]
+
+
+def _cortar(texto: str | None, limite: int) -> str | None:
+    texto = (texto or "").strip()
+    return texto[:limite] or None
 
 
 __all__ = ["RotaParaGravar", "montar_rota_para_gravar"]

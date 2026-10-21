@@ -118,3 +118,24 @@ def test_texto_do_erp_com_marcacao_aparece_no_pdf(
     assert b"M&M <MATERIAIS>" in texto
     assert b"<BLOCO 2>" in texto
     assert b"TRANSP <X> & FILHOS" in texto
+
+
+def test_manifesto_traz_o_codigo_e_a_validade_do_acesso(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rl_config, "pageCompression", 0)
+    paradas = agrupar_por_endereco([_nota("1", "C1")])
+    destino = tmp_path / "com_qr.pdf"
+
+    ManifestoPdfGenerator.gerar_manifesto(
+        str(destino),
+        codigo_rota=9,
+        resumo=resumir_rota(paradas, None),
+        transportador=TransportadorRef(placa="ABC1D23", nome="T"),
+        data_abertura=date(2026, 10, 22),
+        acesso=("K7M2Q-9XDTA", "2026-10-25T02:59:59+00:00"),
+    )
+
+    texto = re.sub(rb"\)\s*Tj\s*\(", b"", destino.read_bytes())
+    assert b"K7M2Q-9XDTA" in texto
+    assert b"24/10/2026 23:59" in texto  # horario de Brasilia

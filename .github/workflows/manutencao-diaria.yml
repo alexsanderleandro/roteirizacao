@@ -1,0 +1,29 @@
+name: Manutencao diaria
+
+# Apaga posicoes GPS alem do prazo (decisao D6: 60 dias) e respostas idempotentes
+# velhas. Fotos e assinaturas sao apagadas pela regra de ciclo de vida do bucket.
+on:
+  schedule:
+    - cron: "0 7 * * *" # 04:00 em Brasilia
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  manutencao:
+    runs-on: ubuntu-latest
+    environment: producao
+    steps:
+      - name: Chamar a API
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          ADMIN_CHAVE: ${{ secrets.ADMIN_CHAVE }}
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$ADMIN_CHAVE" ]; then
+            echo "Secrets API_URL e ADMIN_CHAVE ainda nao configurados; nada a fazer."
+            exit 0
+          fi
+          # A API gratuita pode estar dormindo: ate 3 minutos para acordar.
+          curl -fsS --retry 5 --retry-delay 20 --retry-all-errors --max-time 60 \
+            -X POST "$API_URL/admin/manutencao" -H "X-Admin-Chave: $ADMIN_CHAVE"
