@@ -25,8 +25,6 @@ services:
       # Segredos: "sync: false" faz o Render pedir o valor no painel na criacao.
       - key: DATABASE_URL
         sync: false
-      - key: APP_API_KEY
-        sync: false
       - key: SENTRY_DSN
         sync: false
       - key: NOMINATIM_USER_AGENT

@@ -15,7 +15,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import get_settings
 from app.infrastructure.db import repositories as repo
 from app.main import app
 
@@ -24,7 +23,6 @@ CHAVE = "chave-de-teste-bem-longa-para-nao-colidir"
 
 @pytest.fixture
 def cliente(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(get_settings(), "app_api_key", CHAVE)
     return TestClient(app)
 
 
@@ -32,6 +30,12 @@ def cliente(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def token(cliente: TestClient) -> str:
     r = cliente.post("/auth/estacao", json={"chave": CHAVE, "estacao": "PDV-01"})
     return r.json()["access_token"]
+
+
+@pytest.fixture(autouse=True)
+def _tenants_do_licenciado(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Por padrao o tenant do payload e da estacao; os testes de escopo trocam isto."""
+    monkeypatch.setattr(repo, "tenant_do_licenciado", lambda _s, _t, _l: True)
 
 
 def _rota_fake(**extra) -> SimpleNamespace:
@@ -104,14 +108,65 @@ def test_listar_rotas_exige_token(cliente: TestClient) -> None:
     assert r.status_code in (401, 403)
 
 
-def test_listar_rotas(cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_listar_rotas(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch, licenciado_teste
+) -> None:
     rotas = [_rota_fake(), _rota_fake(codigo=43)]
-    monkeypatch.setattr(repo, "listar_rotas", lambda session, **kw: rotas)
+    filtros: list[dict] = []
+    monkeypatch.setattr(repo, "listar_rotas", lambda session, **kw: filtros.append(kw) or rotas)
 
     r = cliente.get("/rotas", headers={"Authorization": f"Bearer {token}"})
 
     assert r.status_code == 200
     assert [item["codigo"] for item in r.json()] == [42, 43]
+    # A listagem e sempre recortada pelo licenciado da estacao.
+    assert filtros[0]["licenciado_id"] == licenciado_teste
+
+
+def test_criar_rota_em_tenant_de_outro_licenciado_e_404(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gravadas: list = []
+    monkeypatch.setattr(repo, "tenant_do_licenciado", lambda _s, _t, _l: False)
+    monkeypatch.setattr(repo, "criar_rota", lambda s, d: gravadas.append(d) or (_rota_fake(), True))
+
+    r = cliente.post("/rotas", json=_payload(), headers={"Authorization": f"Bearer {token}"})
+
+    assert r.status_code == 404
+    assert gravadas == []
+
+
+def test_obter_rota_do_proprio_licenciado(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch, licenciado_teste
+) -> None:
+    rota = _rota_fake(tenant=SimpleNamespace(licenciado_id=licenciado_teste))
+    monkeypatch.setattr(repo, "obter_rota", lambda session, rota_id: rota)
+
+    r = cliente.get(f"/rotas/{rota.id}", headers={"Authorization": f"Bearer {token}"})
+
+    assert r.status_code == 200
+
+
+def test_rota_de_outro_licenciado_e_404(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rota = _rota_fake(tenant=SimpleNamespace(licenciado_id=uuid.uuid4()))
+    monkeypatch.setattr(repo, "obter_rota", lambda session, rota_id: rota)
+
+    r = cliente.get(f"/rotas/{rota.id}", headers={"Authorization": f"Bearer {token}"})
+
+    assert r.status_code == 404
+
+
+def test_token_sem_licenciado_e_recusado(cliente: TestClient) -> None:
+    """Token de estacao anterior a migracao 0005: o desktop reautentica no 401."""
+    from app.infrastructure.security import criar_access_token
+
+    antigo = criar_access_token("estacao:PDV-01", perfil="OPERADOR")
+
+    r = cliente.get("/rotas", headers={"Authorization": f"Bearer {antigo}"})
+
+    assert r.status_code == 401
 
 
 def test_obter_rota_inexistente_e_404(

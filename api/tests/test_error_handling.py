@@ -11,7 +11,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 
-from app.core.config import get_settings
 from app.infrastructure.db import repositories as repo
 from app.main import CABECALHO_REQUEST_ID, app
 
@@ -20,7 +19,6 @@ CHAVE = "chave-de-teste-bem-longa-para-nao-colidir"
 
 @pytest.fixture
 def cliente(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(get_settings(), "app_api_key", CHAVE)
     # raise_server_exceptions=False: o handler de 500 ja converteu a excecao em
     # resposta (e e isso que estes testes verificam); o padrao do TestClient e
     # relancar mesmo assim, o que so faz sentido para depurar em desenvolvimento.
@@ -44,7 +42,7 @@ def test_erro_inesperado_vira_500_limpo_com_request_id(
 ) -> None:
     """Um bug nao previsto no repositorio nao pode vazar stack trace pro cliente."""
 
-    def _explode(session, dados):
+    def _explode(*_args):
         raise RuntimeError("bug nao previsto, mensagem interna sensivel")
 
     monkeypatch.setattr(repo, "resolver_tenant", _explode)
@@ -68,7 +66,7 @@ def test_conflito_de_integridade_vira_409(
 ) -> None:
     """Uma UniqueConstraint furando a janela de retry vira 409, nao 500 cru."""
 
-    def _explode(session, dados):
+    def _explode(*_args):
         raise IntegrityError("insert", {}, Exception("duplicate key"))
 
     monkeypatch.setattr(repo, "resolver_tenant", _explode)

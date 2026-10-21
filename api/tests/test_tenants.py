@@ -14,7 +14,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import get_settings
 from app.infrastructure.db import repositories as repo
 from app.main import app
 
@@ -23,7 +22,6 @@ CHAVE = "chave-de-teste-bem-longa-para-nao-colidir"
 
 @pytest.fixture
 def cliente(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(get_settings(), "app_api_key", CHAVE)
     return TestClient(app)
 
 
@@ -39,18 +37,22 @@ def test_resolver_tenant_exige_token(cliente: TestClient) -> None:
 
 
 def test_resolver_tenant_devolve_id(
-    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch, licenciado_teste
 ) -> None:
     tenant_id = uuid.uuid4()
+    recebidos: list = []
     monkeypatch.setattr(
         repo,
         "resolver_tenant",
-        lambda session, dados: SimpleNamespace(
-            id=tenant_id,
-            banco_ref=dados.banco_ref,
-            cod_empresa=dados.cod_empresa,
-            nome_empresa=dados.nome_empresa,
-            ativo=True,
+        lambda session, dados, licenciado_id: (
+            recebidos.append(licenciado_id)
+            or SimpleNamespace(
+                id=tenant_id,
+                banco_ref=dados.banco_ref,
+                cod_empresa=dados.cod_empresa,
+                nome_empresa=dados.nome_empresa,
+                ativo=True,
+            )
         ),
     )
 
@@ -65,3 +67,5 @@ def test_resolver_tenant_devolve_id(
     assert corpo["id"] == str(tenant_id)
     assert corpo["banco_ref"] == "SRV/PEDREIRA"
     assert corpo["cod_empresa"] == 3
+    # O tenant nasce (ou e buscado) dentro do licenciado da estacao.
+    assert recebidos == [licenciado_teste]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from typing import Annotated, Any
 
@@ -37,6 +38,26 @@ def get_current_subject(
 
 
 CurrentSubject = Annotated[dict[str, Any], Depends(get_current_subject)]
+
+
+def licenciado_do_token(subject: CurrentSubject) -> uuid.UUID:
+    """Licenciado dono da estacao que fez a chamada — o escopo de tudo que ela ve.
+
+    Token de estacao sem o claim (emitido antes da migracao 0005) e recusado com
+    401: o desktop reautentica sozinho e recebe um token novo, ja com escopo.
+    """
+    valor = subject.get("licenciado_id")
+    try:
+        return uuid.UUID(str(valor))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token sem licenciado; autentique a estacao novamente",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+
+LicenciadoAtual = Annotated[uuid.UUID, Depends(licenciado_do_token)]
 
 
 def exigir_perfil(*perfis: str) -> Callable[[dict[str, Any]], dict[str, Any]]:

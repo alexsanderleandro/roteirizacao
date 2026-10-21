@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -31,9 +31,10 @@ def atualizar_status(
 ) -> EntregaRead:
     """Aplica transicao de status na entrega e grava o historico.
 
-    O motorista so mexe nas entregas da rota atribuida a ele; o painel mexe em
-    qualquer uma. A ``origem`` do historico vem do token, nao do corpo — senao o
-    app poderia registrar um evento como se fosse do painel.
+    O motorista so mexe nas entregas da rota atribuida a ele; o painel, nas
+    entregas dos tenants do seu licenciado. A ``origem`` do historico vem do
+    token, nao do corpo — senao o app poderia registrar um evento como se fosse
+    do painel.
     """
     perfil = subject.get("perfil")
     if perfil not in _PERFIS_PAINEL and perfil != PERFIL_MOTORISTA:
@@ -43,11 +44,9 @@ def atualizar_status(
         )
 
     entrega = repo.obter_entrega(session, entrega_id)
-    # Entrega de outra rota responde 404, igual a inexistente: 403 confirmaria
+    # Entrega fora do alcance responde 404, igual a inexistente: 403 confirmaria
     # que o id existe, e ids validos sao o que alguem testando o app procuraria.
-    if entrega is None or (
-        perfil == PERFIL_MOTORISTA and str(entrega.rota.motorista_id) != subject.get("sub")
-    ):
+    if entrega is None or not _alcanca(subject, perfil, entrega):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entrega nao encontrada")
 
     atual = StatusEntrega(entrega.status)
@@ -70,3 +69,10 @@ def atualizar_status(
         origem=OrigemEvento.MOBILE if perfil == PERFIL_MOTORISTA else OrigemEvento.PAINEL,
     )
     return EntregaRead.model_validate(entrega)
+
+
+def _alcanca(subject: dict[str, Any], perfil: str | None, entrega: Any) -> bool:
+    """Motorista: entrega da rota dele. Painel: entrega de tenant do seu licenciado."""
+    if perfil == PERFIL_MOTORISTA:
+        return str(entrega.rota.motorista_id) == subject.get("sub")
+    return str(entrega.rota.tenant.licenciado_id) == subject.get("licenciado_id")

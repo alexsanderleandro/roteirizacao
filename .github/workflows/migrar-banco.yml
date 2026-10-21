@@ -34,8 +34,12 @@ jobs:
         # A migracao nao emite token, mas o Settings exige JWT_SECRET forte fora de dev.
         run: echo "JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
       - name: Revisao atual
-        run: uv run alembic current
+        run: uv run --no-sync alembic current
       - name: Aplicar
-        run: uv run alembic upgrade "${{ inputs.alvo }}"
+        # Por variavel, nao interpolado no script: o campo do formulario nao
+        # pode virar comando de shell.
+        env:
+          ALVO: ${{ inputs.alvo }}
+        run: uv run --no-sync alembic upgrade "$ALVO"
       - name: Revisao depois
-        run: uv run alembic current
+        run: uv run --no-sync alembic current

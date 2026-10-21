@@ -37,16 +37,72 @@ geo_accuracy_enum = SAEnum(GeoAccuracy, name="geo_accuracy", create_type=False)
 origem_evento_enum = SAEnum(OrigemEvento, name="origem_evento", create_type=False)
 
 
+class Licenciado(Base):
+    """Quem tem a licenca do produto. Dono das chaves de estacao e dos tenants.
+
+    Nao confundir com ``Clientes`` do ERP, que sao os destinatarios das entregas.
+    """
+
+    __tablename__ = "licenciado"
+    __table_args__ = (sa.UniqueConstraint("nome", name="uq_licenciado_nome"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    nome: Mapped[str] = mapped_column(sa.String(200), nullable=False)
+    ativo: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=text("true"))
+    criado_em: Mapped[datetime.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class EstacaoChave(Base):
+    """Chave com que uma instalacao do Desktop se autentica (migracao 0005).
+
+    So o SHA-256 fica no banco; a chave em si aparece uma vez, na criacao.
+    """
+
+    __tablename__ = "estacao_chave"
+    __table_args__ = (sa.UniqueConstraint("chave_hash", name="uq_estacao_chave_hash"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    licenciado_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("licenciado.id", ondelete="CASCADE"), nullable=False
+    )
+    descricao: Mapped[str] = mapped_column(sa.String(120), nullable=False)
+    #: Inicio da chave, para reconhece-la numa listagem sem revela-la.
+    prefixo: Mapped[str] = mapped_column(sa.String(12), nullable=False)
+    chave_hash: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    ativa: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=text("true"))
+    criado_em: Mapped[datetime.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    ultimo_uso_em: Mapped[datetime.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    revogada_em: Mapped[datetime.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+    licenciado: Mapped[Licenciado] = relationship()
+
+
 class TenantOrigem(Base):
-    """Multi-tenant logico: combinacao banco ERP + empresa."""
+    """Multi-tenant logico: combinacao banco ERP + empresa, dentro de um licenciado."""
 
     __tablename__ = "tenant_origem"
     __table_args__ = (
-        sa.UniqueConstraint("banco_ref", "cod_empresa", name="uq_tenant_banco_empresa"),
+        sa.UniqueConstraint(
+            "licenciado_id",
+            "banco_ref",
+            "cod_empresa",
+            name="uq_tenant_licenciado_banco_empresa",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    licenciado_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("licenciado.id", name="fk_tenant_licenciado"), nullable=False
     )
     banco_ref: Mapped[str] = mapped_column(sa.String(120), nullable=False)
     cod_empresa: Mapped[int] = mapped_column(sa.Integer, nullable=False)
@@ -171,6 +227,7 @@ class Rota(Base):
         sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
 
+    tenant: Mapped[TenantOrigem] = relationship()
     entregas: Mapped[list[Entrega]] = relationship(
         back_populates="rota", cascade="all, delete-orphan", order_by="Entrega.sequencia"
     )

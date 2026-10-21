@@ -38,6 +38,54 @@ jobs:
           uv export --frozen --no-dev --no-emit-project --format requirements-txt > /tmp/req.txt
           uvx pip-audit --requirement /tmp/req.txt --disable-pip
 
+  api-migracoes:
+    name: API (migracoes num PostgreSQL+PostGIS de verdade)
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: roteirizacao
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d roteirizacao"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: api
+    env:
+      APP_ENV: dev
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/roteirizacao
+      MIGRATION_DATABASE_URL: postgresql://ci:ci@localhost:5432/roteirizacao
+      PGPASSWORD: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.4"
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+      - run: uv sync --frozen --no-dev
+      - name: Ate a 0004, com um tenant ja gravado (como o Neon hoje)
+        run: |
+          uv run --no-sync alembic upgrade 0004
+          psql -h localhost -U ci -d roteirizacao -c \
+            "INSERT INTO tenant_origem (banco_ref, cod_empresa) VALUES ('SRV/BANCO', 1)"
+      - name: 0005 atribui o tenant existente ao licenciado inicial
+        run: |
+          uv run --no-sync alembic upgrade head
+          n=$(psql -h localhost -U ci -d roteirizacao -tAc \
+            "SELECT count(*) FROM tenant_origem t JOIN licenciado l ON l.id = t.licenciado_id
+             WHERE l.nome = 'Cliente inicial'")
+          test "$n" = "1"
+      - name: Ida e volta completa (downgrade base, upgrade head)
+        run: |
+          uv run --no-sync alembic downgrade base
+          uv run --no-sync alembic upgrade head
+          uv run --no-sync alembic current
+
   api-imagem:
     name: API (imagem Docker sobe e responde)
     runs-on: ubuntu-latest

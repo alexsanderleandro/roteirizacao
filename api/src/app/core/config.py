@@ -38,13 +38,8 @@ class Settings(BaseSettings):
     # Auth / JWT
     jwt_secret: str = Field("change-me", alias="JWT_SECRET")
 
-    #: Chave que cada instalacao do Desktop apresenta para obter um JWT de
-    #: estacao. Quem autentica a PESSOA continua sendo o ERP do cliente; esta
-    #: chave autentica a INSTALACAO perante a API.
-    #:
-    #: Vazia por padrao de proposito: sem chave configurada o endpoint recusa
-    #: tudo, em vez de aceitar tudo.
-    app_api_key: str = Field("", alias="APP_API_KEY")
+    # Chaves de estacao ficam no banco (tabela estacao_chave, uma por instalacao,
+    # cada uma de um licenciado) — gerenciadas pela CLI ``python -m app.cli``.
     jwt_algorithm: str = Field("HS256", alias="JWT_ALGORITHM")
     access_token_expire_minutes: int = Field(60, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
     refresh_token_expire_days: int = Field(30, alias="REFRESH_TOKEN_EXPIRE_DAYS")

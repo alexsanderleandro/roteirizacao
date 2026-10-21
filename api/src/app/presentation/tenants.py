@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.domain.enums import PerfilUsuario
 from app.infrastructure.db import repositories as repo
 from app.infrastructure.db.base import get_session
-from app.presentation.deps import exigir_perfil
+from app.presentation.deps import LicenciadoAtual, exigir_perfil
 from app.presentation.schemas import TenantRead, TenantResolveRequest
 
 router = APIRouter(prefix="/tenants", tags=["tenants"])
@@ -28,12 +28,14 @@ _operador_ou_gerente = exigir_perfil(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(_operador_ou_gerente)],
 )
-def resolver_tenant(dados: TenantResolveRequest, session: SessionDep) -> TenantRead:
+def resolver_tenant(
+    dados: TenantResolveRequest, session: SessionDep, licenciado_id: LicenciadoAtual
+) -> TenantRead:
     """Busca o tenant por (banco_ref, cod_empresa); cria na primeira vez.
 
     O desktop so conhece servidor/banco (do cslogin.xml) e o codigo da empresa
     escolhida — nunca um tenant_id. Este endpoint faz a ponte de forma
     transparente, sem exigir cadastro manual previo.
     """
-    tenant = repo.resolver_tenant(session, dados)
+    tenant = repo.resolver_tenant(session, dados, licenciado_id)
     return TenantRead.model_validate(tenant)

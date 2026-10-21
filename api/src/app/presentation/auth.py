@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-import secrets
-from typing import Annotated
+import uuid
+from typing import Annotated, Any
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.core.rate_limit import limite_auth, limiter
 from app.domain.enums import PERFIL_MOTORISTA, PerfilUsuario
+from app.infrastructure.db import repositories as repo
 from app.infrastructure.db.base import get_session
 from app.infrastructure.db.models import Motorista
 from app.infrastructure.security import (
@@ -21,6 +21,7 @@ from app.infrastructure.security import (
     criar_access_token,
     criar_refresh_token,
     decodificar_token,
+    hash_chave,
     verificar_senha,
 )
 from app.presentation.schemas import (
@@ -36,12 +37,20 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 SessionDep = Annotated[Session, Depends(get_session)]
 
+#: Claims que definem o escopo do token e precisam sobreviver ao refresh.
+#: ``usuario`` fica fora: e so rastreabilidade, e o refresh token nao o carrega.
+_CLAIMS_DE_ESCOPO = ("licenciado_id", "chave_id")
 
-def _emitir_token(subject: str, perfil: str) -> Token:
+
+def _emitir_token(subject: str, perfil: str, **escopo: Any) -> Token:
     return Token(
-        access_token=criar_access_token(subject, perfil=perfil),
-        refresh_token=criar_refresh_token(subject, perfil=perfil),
+        access_token=criar_access_token(subject, perfil=perfil, **escopo),
+        refresh_token=criar_refresh_token(subject, perfil=perfil, **escopo),
     )
+
+
+def _nao_autorizado(detalhe: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detalhe)
 
 
 # Nao ha login de pessoa do painel aqui: quem valida a pessoa e o ERP do cliente,
@@ -51,44 +60,30 @@ def _emitir_token(subject: str, perfil: str) -> Token:
 
 @router.post("/estacao", response_model=Token)
 @limiter.limit(limite_auth)
-def login_estacao(request: Request, dados: EstacaoLoginRequest) -> Token:
+def login_estacao(request: Request, dados: EstacaoLoginRequest, session: SessionDep) -> Token:
     """Autentica a **instalacao** do Desktop, nao a pessoa.
 
     A pessoa e validada no ERP do cliente (cslogin.xml + tabela Usuarios); a API
     nao tem como reproduzir essa verificacao, porque nao alcanca os bancos
-    on-premise. Entao cada instalacao recebe uma chave no seu ``.env`` e a troca
-    por um JWT de curta duracao.
+    on-premise. Cada instalacao recebe uma chave de estacao (CLI ``app.cli``),
+    que pertence a um licenciado: o token emitido so enxerga os tenants dele.
 
     ``estacao`` e ``usuario`` viajam no token so para aparecerem no log e
     permitirem rastrear quem disparou o que — nao sao credencial.
     """
-    settings = get_settings()
-
-    # Sem chave configurada o endpoint nega tudo. O contrario — aceitar qualquer
-    # coisa quando nao ha chave — transformaria um esquecimento de configuracao
-    # em porta aberta.
-    if not settings.app_api_key:
-        log.error("auth.estacao.sem_chave_configurada")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Autenticacao de estacao nao configurada nesta API",
-        )
-
-    # compare_digest: comparacao em tempo constante, para a chave nao vazar pelo
-    # tempo de resposta.
-    if not secrets.compare_digest(dados.chave, settings.app_api_key):
+    chave = repo.obter_chave_ativa(session, hash_chave(dados.chave))
+    if chave is None:
         log.warning("auth.estacao.chave_invalida", estacao=dados.estacao)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Chave de aplicacao invalida"
-        )
+        raise _nao_autorizado("Chave de estacao invalida ou revogada")
+    repo.registrar_uso_chave(session, chave)
 
     subject = f"estacao:{dados.estacao or 'desconhecida'}"
-    log.info("auth.estacao.ok", estacao=dados.estacao, usuario=dados.usuario)
+    escopo = {"licenciado_id": str(chave.licenciado_id), "chave_id": str(chave.id)}
+    log.info("auth.estacao.ok", estacao=dados.estacao, usuario=dados.usuario, **escopo)
+    perfil = PerfilUsuario.OPERADOR.value
     return Token(
-        access_token=criar_access_token(
-            subject, perfil=PerfilUsuario.OPERADOR.value, usuario=dados.usuario
-        ),
-        refresh_token=criar_refresh_token(subject, perfil=PerfilUsuario.OPERADOR.value),
+        access_token=criar_access_token(subject, perfil=perfil, usuario=dados.usuario, **escopo),
+        refresh_token=criar_refresh_token(subject, perfil=perfil, **escopo),
     )
 
 
@@ -97,9 +92,7 @@ def login_estacao(request: Request, dados: EstacaoLoginRequest) -> Token:
 def login_motorista(request: Request, dados: LoginRequest, session: SessionDep) -> Token:
     """Login do app do motorista: valida login + senha_hash (bcrypt)."""
     if not dados.senha:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciais invalidas"
-        )
+        raise _nao_autorizado("Credenciais invalidas")
     stmt = select(Motorista).where(Motorista.login == dados.login)
     motorista = session.scalars(stmt).first()
     if (
@@ -108,29 +101,42 @@ def login_motorista(request: Request, dados: LoginRequest, session: SessionDep) 
         or motorista.senha_hash is None
         or not verificar_senha(dados.senha, motorista.senha_hash)
     ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciais invalidas"
-        )
+        raise _nao_autorizado("Credenciais invalidas")
     return _emitir_token(str(motorista.id), PERFIL_MOTORISTA)
 
 
 @router.post("/refresh", response_model=Token)
 @limiter.limit(limite_auth)
-def refresh(request: Request, dados: RefreshRequest) -> Token:
-    """Troca um refresh token valido por um novo par access+refresh."""
+def refresh(request: Request, dados: RefreshRequest, session: SessionDep) -> Token:
+    """Troca um refresh token valido por um novo par access+refresh.
+
+    Reconfere a credencial de origem: chave de estacao revogada ou motorista
+    desligado nao renovam — sem isso o acesso duraria os 30 dias do refresh.
+    """
     try:
         payload = decodificar_token(dados.refresh_token)
     except jwt.PyJWTError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token invalido ou expirado"
-        ) from exc
+        raise _nao_autorizado("Refresh token invalido ou expirado") from exc
 
     if payload.get("type") != TOKEN_TYPE_REFRESH:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Tipo de token invalido"
-        )
+        raise _nao_autorizado("Tipo de token invalido")
 
     subject = payload.get("sub")
     if not subject:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token sem subject")
-    return _emitir_token(subject, payload.get("perfil", ""))
+        raise _nao_autorizado("Token sem subject")
+    perfil = payload.get("perfil", "")
+
+    try:
+        if "chave_id" in payload and not repo.chave_esta_ativa(
+            session, uuid.UUID(payload["chave_id"])
+        ):
+            raise _nao_autorizado("Chave de estacao revogada")
+        if perfil == PERFIL_MOTORISTA and not repo.motorista_esta_ativo(
+            session, uuid.UUID(subject)
+        ):
+            raise _nao_autorizado("Motorista inativo")
+    except ValueError as exc:  # uuid malformado: token forjado ou antigo
+        raise _nao_autorizado("Token invalido") from exc
+
+    escopo = {k: payload[k] for k in _CLAIMS_DE_ESCOPO if k in payload}
+    return _emitir_token(subject, perfil, **escopo)
