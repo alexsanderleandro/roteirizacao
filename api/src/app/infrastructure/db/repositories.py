@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -40,11 +40,7 @@ def criar_rota(
     ``resolver_tenant``: idempotente, tolerante a corrida entre duas estacoes).
     """
     if dados.idempotency_key is not None:
-        existente = session.scalars(
-            select(Rota)
-            .options(selectinload(Rota.entregas))
-            .where(Rota.idempotency_key == dados.idempotency_key)
-        ).first()
+        existente = session.scalars(consulta_rota_repetida(dados)).first()
         if existente is not None:
             return existente, False
 
@@ -90,16 +86,26 @@ def criar_rota(
         # ou corrida real): a que perdeu so precisa reler o que a outra gravou.
         session.rollback()
         if dados.idempotency_key is not None:
-            existente = session.scalars(
-                select(Rota)
-                .options(selectinload(Rota.entregas))
-                .where(Rota.idempotency_key == dados.idempotency_key)
-            ).first()
+            existente = session.scalars(consulta_rota_repetida(dados)).first()
             if existente is not None:
                 return existente, False
         raise
     session.refresh(rota)
     return rota, True
+
+
+def consulta_rota_repetida(dados: RotaCreate) -> Select[Rota]:
+    """Rota ja gravada com a mesma chave **no mesmo tenant**.
+
+    Sem o tenant no filtro, quem mandasse a chave de uma rota alheia a receberia
+    de volta. Com ele, a colisao entre tenants cai na unicidade da chave e vira
+    409 — nunca devolve dado de outro licenciado.
+    """
+    return (
+        select(Rota)
+        .options(selectinload(Rota.entregas))
+        .where(Rota.idempotency_key == dados.idempotency_key, Rota.tenant_id == dados.tenant_id)
+    )
 
 
 def listar_rotas(
