@@ -4,7 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "roteirizacao-desktop"
-version = "0.1.0"
+# Fonte unica: app/__init__.py (__version__) — o "Sobre" e o cabecalho X-App-Version leem de la.
+dynamic = ["version"]
 description = "Desktop de roteirizacao (PySide6) — le o ERP, monta a rota, geocodifica e gera o manifesto"
 requires-python = ">=3.13"
 dependencies = [
@@ -18,17 +19,28 @@ dependencies = [
     "pydantic-settings>=2.3",
     "reportlab>=4.2",
     "structlog>=24.1",
+    # Erros em campo (plano gratuito). So liga com SENTRY_DSN definido.
+    "sentry-sdk>=2.0",
 ]
 
-[project.optional-dependencies]
+# Versoes exatas ficam no uv.lock (`uv sync` instala exatamente o que esta nele).
+[dependency-groups]
 dev = [
     "pytest>=8.2",
+    "pytest-cov>=5.0",
     "ruff>=0.5",
     "mypy>=1.10",
 ]
 
+[tool.setuptools.dynamic]
+version = { attr = "app.__version__" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+# Pagina do mapa e o Leaflet empacotado: sem isto o mapa some num `pip install .`.
+"app.presentation" = ["web/*"]
 
 [tool.ruff]
 src = ["src", "tests"]
@@ -41,3 +53,26 @@ select = ["E", "F", "I", "UP", "B", "C4", "SIM"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["app"]
+
+[tool.mypy]
+python_version = "3.13"
+packages = ["app"]
+mypy_path = "src"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Adocao gradual: estes modulos tinham erros quando o mypy entrou no CI (quase
+# todos de tipagem dos stubs do PySide6). Codigo novo ja e checado; ao corrigir
+# um modulo, tire-o daqui.
+module = [
+    "app.presentation.main_window",
+    "app.presentation.mapa",
+    "app.presentation.pages.base_page",
+    "app.presentation.pages.cargas_page",
+    "app.presentation.pages.login_page",
+    "app.presentation.pages.tabela",
+]
+ignore_errors = true
