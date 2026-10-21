@@ -5,39 +5,78 @@ on:
     branches: [main, develop]
   pull_request:
 
+permissions:
+  contents: read
+
+# Um push novo no mesmo PR cancela a rodada anterior (economiza minutos do plano gratuito).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   api:
-    name: API (lint + test)
+    name: API (lint, tipos, testes, CVEs)
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: api
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.11"
-      - run: pip install -e ".[dev]"
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: pytest
+          version: "0.13.4"
+          enable-cache: true
+          cache-dependency-glob: api/uv.lock
+      # --frozen: falha se o uv.lock estiver desatualizado em relacao ao pyproject.
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest --cov --cov-report=term-missing:skip-covered
+      - name: Vulnerabilidades conhecidas nas dependencias de producao
+        run: |
+          uv export --frozen --no-dev --no-emit-project --format requirements-txt > /tmp/req.txt
+          uvx pip-audit --requirement /tmp/req.txt --disable-pip
+
+  api-imagem:
+    name: API (imagem Docker sobe e responde)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t roteirizacao-api:ci api
+      - name: Smoke test do /health
+        run: |
+          docker run -d --name api -p 8000:8000 \
+            -e DATABASE_URL=postgresql://u:p@localhost:5432/x \
+            -e JWT_SECRET="$(openssl rand -base64 48)" \
+            roteirizacao-api:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs api
+          exit 1
 
   desktop:
-    name: Desktop (lint + test)
+    name: Desktop (lint, tipos, testes)
     runs-on: windows-latest
     defaults:
       run:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.13"
-      - run: pip install -e ".[dev]"
-      - run: ruff check .
-      - run: ruff format --check .
-      # Testes de parser do cslogin.xml nao exigem driver ODBC nem GUI.
-      - run: pytest
+          version: "0.13.4"
+          enable-cache: true
+          cache-dependency-glob: desktop/uv.lock
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      # Testes com widget usam a plataforma offscreen do Qt; os demais nao exigem
+      # driver ODBC nem GUI.
+      - run: uv run pytest --cov --cov-report=term-missing:skip-covered
 
   mobile:
     name: Mobile (analyze + test)
@@ -50,6 +89,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test

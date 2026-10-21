@@ -23,7 +23,9 @@ class Settings(BaseSettings):
 
     # Banco central
     database_url: str = Field(..., alias="DATABASE_URL")
-    migration_database_url: str = Field(..., alias="MIGRATION_DATABASE_URL")
+    #: Endpoint DIRECT do Neon, so para o Alembic. Opcional de proposito: o
+    #: servico web nao precisa (nem deve ter) a URL que roda DDL.
+    migration_database_url: str | None = Field(None, alias="MIGRATION_DATABASE_URL")
 
     @field_validator("database_url", "migration_database_url", mode="before")
     @classmethod
@@ -59,6 +61,9 @@ class Settings(BaseSettings):
     #: "20/minute", "100/hour"). Folgado o bastante para varias estacoes de um
     #: mesmo cliente saindo pelo mesmo IP de NAT.
     rate_limit_auth: str = Field("20/minute", alias="RATE_LIMIT_AUTH")
+
+    #: Projeto do Sentry (plano gratuito). Vazio = nada e enviado.
+    sentry_dsn: str = Field("", alias="SENTRY_DSN")
 
     # Servicos de geo
     osrm_base_url: str = Field("http://localhost:5000", alias="OSRM_BASE_URL")

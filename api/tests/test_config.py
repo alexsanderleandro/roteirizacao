@@ -13,7 +13,19 @@ def test_postgresql_urls_default_to_psycopg_driver() -> None:
     settings = Settings(_env_file=None, **_URLS, APP_ENV="dev")
 
     assert settings.database_url.startswith("postgresql+psycopg://")
+    assert settings.migration_database_url
     assert settings.migration_database_url.startswith("postgresql+psycopg://")
+
+
+def test_url_de_migracao_e_opcional_no_servico_web(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O servico web so precisa do endpoint pooled; o DIRECT (DDL) fica com o Alembic."""
+    monkeypatch.delenv("MIGRATION_DATABASE_URL", raising=False)
+    settings = Settings(
+        _env_file=None,
+        DATABASE_URL="postgresql://user:pass@localhost:5432/app",
+        APP_ENV="dev",
+    )
+    assert settings.migration_database_url is None
 
 
 def test_segredo_fraco_e_aceito_em_dev() -> None:

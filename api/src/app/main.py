@@ -6,6 +6,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
+import sentry_sdk
 import structlog
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,11 +17,13 @@ from sqlalchemy.exc import IntegrityError
 from app import __version__
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
+from app.core.observabilidade import configurar_sentry
 from app.core.rate_limit import limiter
 from app.presentation import auth, entregas, geocode, health, rotas, tenants
 
 settings = get_settings()
 configure_logging(settings.log_level, json=settings.app_env != "dev")
+configurar_sentry(settings.sentry_dsn, settings.app_env)
 log = get_logger(__name__)
 
 #: Cabecalho correlacionando um erro no desktop/mobile com a entrada de log
@@ -62,6 +65,9 @@ def create_app() -> FastAPI:
         request_id = request.headers.get(CABECALHO_REQUEST_ID) or uuid.uuid4().hex
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(request_id=request_id)
+        # O mesmo id no evento do Sentry: o codigo que o usuario le na tela
+        # ("Erro interno. Codigo: ...") acha o traceback direto.
+        sentry_sdk.set_tag("request_id", request_id)
         response = await call_next(request)
         response.headers[CABECALHO_REQUEST_ID] = request_id
         return response
@@ -113,6 +119,9 @@ def create_app() -> FastAPI:
         """
         request_id = structlog.contextvars.get_contextvars().get("request_id", "")
         log.error("api.erro_nao_tratado", erro=str(exc), tipo=type(exc).__name__, exc_info=True)
+        # Este handler "trata" a excecao (devolve 500 limpo); sem a chamada
+        # explicita o Sentry poderia nao ve-la. Sem DSN configurado e no-op.
+        sentry_sdk.capture_exception(exc)
         return JSONResponse(
             status_code=500,
             content={"detail": f"Erro interno. Codigo: {request_id}", "request_id": request_id},

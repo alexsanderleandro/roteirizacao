@@ -1,0 +1,33 @@
+# Atualizacoes de dependencia por PR (gratuito no GitHub). Agrupadas por projeto
+# para virar um PR por mes, nao um por pacote. Alertas de seguranca chegam a
+# parte, assim que publicados.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /api
+    schedule:
+      interval: monthly
+    groups:
+      api:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: /desktop
+    schedule:
+      interval: monthly
+    groups:
+      desktop:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /api
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

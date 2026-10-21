@@ -1,4 +1,4 @@
-"""Enums do dominio — espelham os tipos ENUM do banco central (001_schema.sql)."""
+"""Enums do dominio — espelham os tipos ENUM do banco central (migracoes em api/alembic)."""
 
 from __future__ import annotations
 

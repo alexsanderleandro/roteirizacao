@@ -1,4 +1,11 @@
 -- =====================================================================
+-- HISTÓRICO — NÃO USE PARA CRIAR BANCO NOVO.
+-- Este é o schema inicial, aplicado à mão no Neon antes de existir a API.
+-- Desde então o schema evolui SÓ por migrações Alembic (api/alembic/versions);
+-- este arquivo não tem o que veio depois da 0001 (RUA em geo_accuracy,
+-- rastreabilidade e idempotency_key da rota, ...). Banco novo:
+--   cd api && uv run alembic upgrade head
+-- =====================================================================
 -- 001_schema.sql  —  Banco Central de Roteirização (PostgreSQL 15+ / PostGIS)
 -- Rodar conectado AO BANCO "roteirizacao":  \c roteirizacao
 --

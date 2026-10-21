@@ -23,7 +23,13 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Injeta a URL de migracao (DIRECT) em runtime — nunca fica no alembic.ini.
-config.set_main_option("sqlalchemy.url", get_settings().migration_database_url)
+_url_migracao = get_settings().migration_database_url
+if not _url_migracao:
+    raise RuntimeError(
+        "MIGRATION_DATABASE_URL nao definida. O Alembic precisa do endpoint DIRECT do Neon "
+        "(host sem -pooler); o pooled quebra DDL e advisory locks."
+    )
+config.set_main_option("sqlalchemy.url", _url_migracao)
 
 target_metadata = Base.metadata
 

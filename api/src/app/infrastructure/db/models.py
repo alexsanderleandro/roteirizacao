@@ -1,6 +1,7 @@
 """Models ORM do banco central (Fase 1).
 
-Espelham fielmente ``infra/sql/001_schema.sql`` (fonte da verdade). Os tipos ENUM
+Junto com as migracoes em ``api/alembic/versions`` sao a fonte da verdade do schema
+(``infra/sql/001_schema.sql`` e so o historico da criacao inicial). Os tipos ENUM
 e a extensao PostGIS ja existem no banco; por isso os ``Enum`` usam
 ``create_type=False`` e as colunas geograficas usam ``geoalchemy2.Geography``.
 """

@@ -1,5 +1,10 @@
 # Setup no Neon (Postgres serverless)
 
+> **Histórico — foi assim que o banco atual foi criado.** Para um projeto Neon **novo**,
+> não rode o `001_schema.sql` (está defasado): aponte `MIGRATION_DATABASE_URL` para o
+> endpoint DIRECT e rode `uv run alembic upgrade head` em `api/` — ou o workflow
+> "Migrar banco (Neon)" do GitHub Actions (ver [docs/DEPLOY.md](../../docs/DEPLOY.md)).
+
 No Neon o banco e o role já vêm prontos com o projeto, então **não** se usa o
 `000_create_database.sql`. Basta rodar o `001_schema.sql` no banco do projeto.
 

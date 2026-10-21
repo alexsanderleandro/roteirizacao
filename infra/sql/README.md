@@ -1,5 +1,10 @@
 # Scripts SQL — Banco Central
 
+> **Histórico.** O schema evolui só por migrações Alembic (`api/alembic/versions`).
+> `001_schema.sql` é o schema **inicial** e está defasado; para criar um banco novo use
+> `uv run alembic upgrade head` em `api/`. O `000_create_database.sql` continua útil para
+> criar banco e usuário num PostgreSQL próprio (fora do Neon).
+
 Pré-requisito: **PostgreSQL 15+** com a extensão **PostGIS** disponível
 (`postgresql-15-postgis-3` no Linux; no Windows o instalador do PostGIS via Stack Builder).
 

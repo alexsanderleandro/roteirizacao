@@ -14,9 +14,11 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+_Excepthook = Callable[[type[BaseException], BaseException, Any], None]
 
-def _fazer_excepthook(log: Any) -> Callable[[type[BaseException], BaseException, Any], None]:
-    """Loga qualquer excecao nao tratada antes de deixar o Qt/Python seguir o padrao.
+
+def _fazer_excepthook(log: Any, anterior: _Excepthook = sys.__excepthook__) -> _Excepthook:
+    """Loga qualquer excecao nao tratada e repassa ao hook ``anterior``.
 
     Sem isso, um bug fora de um ``try`` na thread da interface fecha o app em
     silencio (ou so imprime no console, que ninguem esta olhando em campo) — o
@@ -25,7 +27,8 @@ def _fazer_excepthook(log: Any) -> Callable[[type[BaseException], BaseException,
 
     def _excepthook(tipo: type[BaseException], valor: BaseException, tb: Any) -> None:
         log.error("app.excecao_nao_tratada", exc_info=(tipo, valor, tb))
-        sys.__excepthook__(tipo, valor, tb)
+        # O anterior e o do Sentry, quando ligado — que por sua vez chama o padrao.
+        anterior(tipo, valor, tb)
 
     return _excepthook
 
@@ -35,13 +38,16 @@ def main() -> int:
 
     from app.core.config import get_settings
     from app.core.logging import configure_logging, get_logger
+    from app.core.observabilidade import configurar_sentry
     from app.presentation.main_window import JanelaPrincipal
     from app.presentation.tema import aplicar_tema, carregar_tema
 
-    configure_logging(get_settings().log_level)
+    settings = get_settings()
+    configure_logging(settings.log_level)
     log = get_logger(__name__)
     log.info("app.startup")
-    sys.excepthook = _fazer_excepthook(log)
+    configurar_sentry(settings.sentry_dsn, settings.sentry_ambiente)
+    sys.excepthook = _fazer_excepthook(log, anterior=sys.excepthook)
 
     app = QApplication(sys.argv)
     # Nome e organizacao antes de qualquer QSettings: sao eles que definem onde a
