@@ -23,6 +23,7 @@ Demais pastas:
 | 4 | Desktop: geocodificação + ajuste de pino + reordenação por arraste | ✅ concluída |
 | 5 | Desktop: identificação da rota, PDF e gravação no Neon | ✅ concluída |
 | — | **Etapa 1 da profissionalização:** correções críticas de segurança e robustez (API e desktop) | ✅ concluída |
+| — | **Etapa 2:** fundação de produção — uv.lock, Python 3.13, CI completo, Docker + Render, Sentry, chave de estação por licenciado — ver [docs/DEPLOY.md](docs/DEPLOY.md) | ✅ código pronto; deploy depende das contas |
 | 6+ | Mobile (app do motorista), tempo real fim-a-fim | pendente |
 
 > A numeração de fases deste README segue a ordem em que o código foi entregue; o roadmap do
