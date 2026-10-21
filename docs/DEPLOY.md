@@ -13,20 +13,34 @@ gratuito; os limites estão no fim do documento.
 
 ---
 
-## 0. Região — decida antes de criar o serviço
+## 0. Região: banco ao lado da API
 
-O banco atual está no Neon em **São Paulo** (`sa-east-1`). O Render **não tem região no
-Brasil**; a mais próxima é Virginia (EUA), a ~120 ms de São Paulo. Cada consulta da API ao
-banco paga esse tempo, e algumas rotinas fazem muitas consultas (o geocode faz uma ida ao
-banco por endereço já em cache).
+O Render **não tem região no Brasil**; o serviço fica em Virginia (`region: virginia` no
+`render.yaml`). O Neon original está em **São Paulo** (`sa-east-1`), a ~120 ms de Virginia,
+e cada consulta da API pagaria esse tempo. **Decisão (2026-10-21):** o banco vai para um
+projeto Neon novo em **AWS us-east-1** (N. Virginia), a ~1–2 ms da API. O projeto antigo
+fica como backup até tudo estar validado.
 
-| Opção | Latência API↔banco | Trabalho |
-|---|---|---|
-| **A.** Novo projeto Neon em **AWS us-east-1** + Render **virginia** | ~1–2 ms | criar o projeto, migrar os dados (pequenos hoje) |
-| **B.** Manter o Neon em São Paulo + Render **virginia** | ~120 ms por consulta | nenhum agora; telas que fazem muitas consultas ficam lentas |
+> A API processa os dados nos EUA nas duas configurações. A transferência internacional
+> (LGPD, art. 33) existe de qualquer forma e deve constar na política de privacidade.
 
-O `render.yaml` já está com `region: virginia`, que serve às duas opções. A escolha é só
-onde fica o banco.
+### 0.1 Mover o banco (uma vez)
+
+1. **Crie o projeto novo** no console do Neon: região **AWS US East 1 (N. Virginia)**,
+   **mesma versão major do Postgres** do projeto antigo (veja em *Settings* do antigo). Se o
+   plano gratuito não permitir dois projetos, fale comigo antes: o caminho muda.
+2. **Secrets no GitHub** (*Settings → Secrets and variables → Actions*), ambos com a URL
+   **DIRECT** (host sem `-pooler`):
+   - `NEON_ORIGEM_URL` — projeto antigo (São Paulo);
+   - `NEON_DESTINO_URL` — projeto novo (us-east-1).
+3. **Copie:** *Actions* → **Copiar banco (Neon -> Neon)** → *Run workflow*, informando a
+   versão do Postgres. O job só lê a origem, recusa destino com tabelas, e no fim compara
+   as contagens tabela a tabela. Se alguma diferir, ele falha.
+4. **Troque os endereços:** `MIGRATION_DATABASE_URL` (secret do GitHub) e o `api/.env`
+   local passam a apontar para o projeto novo. O antigo **não recebe mais escrita**.
+5. Siga para o passo 2 (migração), já no banco novo.
+6. Depois de uma semana de uso sem problema, apague os secrets `NEON_ORIGEM_URL` e
+   `NEON_DESTINO_URL` e, se quiser, o projeto antigo.
 
 ## 1. Pré-requisitos (uma vez)
 
