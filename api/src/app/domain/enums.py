@@ -34,7 +34,27 @@ class StatusEntrega(StrEnum):
     PENDENTE = "PENDENTE"
     EM_ANDAMENTO = "EM_ANDAMENTO"
     CONCLUIDA = "CONCLUIDA"
+    #: Cancelada pelo escritorio. O que o motorista nao consegue entregar e
+    #: ``NAO_ENTREGUE`` (decisao D4 da Etapa 3) — os relatorios separam os dois.
     CANCELADA = "CANCELADA"
+    #: Acrescentado na migracao 0006: encerrada por ocorrencia registrada no app.
+    NAO_ENTREGUE = "NAO_ENTREGUE"
+
+
+class MotivoOcorrencia(StrEnum):
+    """Por que a entrega nao aconteceu (decisao D5 da Etapa 3, migracao 0006)."""
+
+    CLIENTE_AUSENTE = "CLIENTE_AUSENTE"
+    ESTABELECIMENTO_FECHADO = "ESTABELECIMENTO_FECHADO"
+    RECUSADA = "RECUSADA"
+    ENDERECO_NAO_ENCONTRADO = "ENDERECO_NAO_ENCONTRADO"
+    AVARIA = "AVARIA"
+    OUTRO = "OUTRO"
+
+
+class TipoComprovante(StrEnum):
+    FOTO = "FOTO"
+    ASSINATURA = "ASSINATURA"
 
 
 class GeoAccuracy(StrEnum):

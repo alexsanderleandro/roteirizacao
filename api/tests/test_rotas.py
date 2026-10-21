@@ -15,6 +15,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import get_settings
+from app.domain.motorista import codigo_do_acesso, formatar_codigo
+from app.infrastructure.db import repo_motorista
 from app.infrastructure.db import repositories as repo
 from app.main import app
 
@@ -36,6 +39,25 @@ def token(cliente: TestClient) -> str:
 def _tenants_do_licenciado(monkeypatch: pytest.MonkeyPatch) -> None:
     """Por padrao o tenant do payload e da estacao; os testes de escopo trocam isto."""
     monkeypatch.setattr(repo, "tenant_do_licenciado", lambda _s, _t, _l: True)
+
+
+EXPIRA = datetime.datetime(2026, 7, 19, 2, 59, 59, tzinfo=datetime.UTC)
+
+
+@pytest.fixture(autouse=True)
+def acessos(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Codigo do QR sem banco: guarda os acessos criados numa lista."""
+    criados: list = []
+
+    def _criar(_s, rota, segredo):
+        acesso = SimpleNamespace(id=uuid.uuid4(), rota_id=rota.id, expira_em=EXPIRA)
+        criados.append(acesso)
+        return acesso, codigo_do_acesso(segredo, acesso.id)
+
+    monkeypatch.setattr(repo_motorista, "acesso_vigente", lambda _s, _r: None)
+    monkeypatch.setattr(repo_motorista, "criar_acesso", _criar)
+    monkeypatch.setattr(repo_motorista, "revogar_acessos", lambda _s, _r: criados.clear())
+    return criados
 
 
 def _rota_fake(**extra) -> SimpleNamespace:
@@ -89,6 +111,9 @@ def test_criar_rota_nova_devolve_201(
 
     assert r.status_code == 201
     assert r.json()["codigo"] == 42
+    # O codigo do QR do manifesto vem junto, ja formatado para leitura.
+    codigo = r.json()["acesso"]["codigo"]
+    assert len(codigo) == 11 and codigo[5] == "-"
 
 
 def test_reenviar_a_mesma_idempotency_key_devolve_200_sem_duplicar(
@@ -101,6 +126,49 @@ def test_reenviar_a_mesma_idempotency_key_devolve_200_sem_duplicar(
 
     assert r.status_code == 200
     assert r.json()["codigo"] == 42
+
+
+def test_reenvio_devolve_o_mesmo_codigo_do_qr(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Retry apos timeout: o manifesto impresso com a 1a resposta continua valendo."""
+    vigente = SimpleNamespace(id=uuid.uuid4(), expira_em=EXPIRA)
+    monkeypatch.setattr(repo_motorista, "acesso_vigente", lambda _s, _r: vigente)
+    monkeypatch.setattr(repo, "criar_rota", lambda session, dados: (_rota_fake(), False))
+
+    r = cliente.post("/rotas", json=_payload(), headers={"Authorization": f"Bearer {token}"})
+
+    esperado = formatar_codigo(codigo_do_acesso(get_settings().jwt_secret, vigente.id))
+    assert r.json()["acesso"]["codigo"] == esperado
+
+
+def test_gerar_novo_codigo_revoga_o_anterior(
+    cliente: TestClient,
+    token: str,
+    monkeypatch: pytest.MonkeyPatch,
+    licenciado_teste,
+    acessos: list,
+) -> None:
+    rota = _rota_fake(tenant=SimpleNamespace(licenciado_id=licenciado_teste))
+    monkeypatch.setattr(repo, "obter_rota", lambda session, rota_id: rota)
+    acessos.append("anterior")
+
+    r = cliente.post(f"/rotas/{rota.id}/acesso", headers={"Authorization": f"Bearer {token}"})
+
+    assert r.status_code == 200
+    assert "anterior" not in acessos  # revogar_acessos foi chamado antes de criar
+    assert len(acessos) == 1
+
+
+def test_novo_codigo_de_rota_encerrada_e_409(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch, licenciado_teste
+) -> None:
+    rota = _rota_fake(status="CONCLUIDA", tenant=SimpleNamespace(licenciado_id=licenciado_teste))
+    monkeypatch.setattr(repo, "obter_rota", lambda session, rota_id: rota)
+
+    r = cliente.post(f"/rotas/{rota.id}/acesso", headers={"Authorization": f"Bearer {token}"})
+
+    assert r.status_code == 409
 
 
 def test_listar_rotas_exige_token(cliente: TestClient) -> None:

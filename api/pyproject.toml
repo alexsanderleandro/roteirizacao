@@ -56,6 +56,9 @@ select = ["E", "F", "I", "UP", "B", "C4", "SIM"]
 pythonpath = ["src"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = [
+    "integracao: precisa de PostgreSQL+PostGIS migrado (roda no CI com INTEGRACAO=1)",
+]
 
 [tool.coverage.run]
 source = ["app"]
@@ -63,10 +66,7 @@ source = ["app"]
 omit = [
     "*/app/presentation/rotas_otimizacao.py",
     "*/app/presentation/schemas_otimizacao.py",
-    "*/app/presentation/telemetry.py",
     "*/app/domain/router_service.py",
-    "*/app/infrastructure/websocket/*",
-    "*/app/infrastructure/persistence/*",
 ]
 
 [tool.mypy]
@@ -80,9 +80,6 @@ ignore_missing_imports = true
 module = [
     "app.presentation.rotas_otimizacao",
     "app.presentation.schemas_otimizacao",
-    "app.presentation.telemetry",
     "app.domain.router_service",
-    "app.infrastructure.websocket.*",
-    "app.infrastructure.persistence.*",
 ]
 ignore_errors = true

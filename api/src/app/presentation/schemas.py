@@ -114,6 +114,12 @@ class EntregaCreate(BaseModel):
     #: EXATO | RUA | CEP | MUNICIPIO | MANUAL | FALHOU
     geo_accuracy: str | None = None
     geo_provider: str | None = None
+    # Etapa 3: o que o motorista precisa ver na parada (snapshot do ERP).
+    cliente_nome: str | None = Field(default=None, max_length=200)
+    bairro: str | None = Field(default=None, max_length=120)
+    cidade: str | None = Field(default=None, max_length=120)
+    uf: str | None = Field(default=None, max_length=2)
+    peso_kg: float | None = None
 
 
 class EntregaRead(BaseModel):
@@ -137,6 +143,15 @@ class EntregaRead(BaseModel):
     geo_accuracy: str | None = None
     geo_provider: str | None = None
     status: StatusEntrega
+    cliente_nome: str | None = None
+    bairro: str | None = None
+    cidade: str | None = None
+    uf: str | None = None
+    peso_kg: float | None = None
+    raio_m: int | None = None
+    recebedor_nome: str | None = None
+    concluida_em: datetime.datetime | None = None
+    fora_do_raio: bool | None = None
     criado_em: datetime.datetime
 
 
@@ -170,7 +185,17 @@ class RotaCreate(BaseModel):
     #: a mesma chave (retry apos timeout) devolve a rota ja gravada, sem duplicar.
     #: None para chamadas que ainda nao mandam a chave.
     idempotency_key: str | None = Field(default=None, max_length=64)
+    #: GEOFENCE_TOLERANCIA_M do desktop: raio das paradas com ponto exato ou
+    #: ajustado a mao; as demais precisoes derivam dele (domain/motorista.py).
+    raio_base_m: int = Field(default=100, ge=10, le=500)
     entregas: list[EntregaCreate] = Field(default_factory=list)
+
+
+class AcessoRead(BaseModel):
+    """Codigo do QR do manifesto. So aparece na resposta de quem gera a rota."""
+
+    codigo: str
+    expira_em: datetime.datetime
 
 
 class RotaRead(BaseModel):
@@ -191,6 +216,8 @@ class RotaRead(BaseModel):
     estacao: str | None = None
     criado_em: datetime.datetime
     entregas: list[EntregaRead] = Field(default_factory=list)
+    #: Preenchido em POST /rotas e POST /rotas/{id}/acesso.
+    acesso: AcessoRead | None = None
 
 
 # --------------------------------------------------------------------------- #
