@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.logging import get_logger
 from app.core.rate_limit import limite_auth, limiter
 from app.domain.enums import PERFIL_MOTORISTA, PerfilUsuario
+from app.infrastructure.db import repo_motorista
 from app.infrastructure.db import repositories as repo
 from app.infrastructure.db.base import get_session
 from app.infrastructure.db.models import Motorista
@@ -39,7 +40,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 #: Claims que definem o escopo do token e precisam sobreviver ao refresh.
 #: ``usuario`` fica fora: e so rastreabilidade, e o refresh token nao o carrega.
-_CLAIMS_DE_ESCOPO = ("licenciado_id", "chave_id")
+_CLAIMS_DE_ESCOPO = ("licenciado_id", "chave_id", "rota_id", "sessao_id")
 
 
 def _emitir_token(subject: str, perfil: str, **escopo: Any) -> Token:
@@ -131,7 +132,11 @@ def refresh(request: Request, dados: RefreshRequest, session: SessionDep) -> Tok
             session, uuid.UUID(payload["chave_id"])
         ):
             raise _nao_autorizado("Chave de estacao revogada")
-        if perfil == PERFIL_MOTORISTA and not repo.motorista_esta_ativo(
+        if "sessao_id" in payload:
+            # App pelo QR: aparelho ativo, codigo valendo e rota ainda aberta.
+            if not repo_motorista.sessao_pode_renovar(session, uuid.UUID(payload["sessao_id"])):
+                raise _nao_autorizado("O acesso a esta rota foi encerrado")
+        elif perfil == PERFIL_MOTORISTA and not repo.motorista_esta_ativo(
             session, uuid.UUID(subject)
         ):
             raise _nao_autorizado("Motorista inativo")

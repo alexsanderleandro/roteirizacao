@@ -20,7 +20,17 @@ from app.core.logging import configure_logging, get_logger
 from app.core.observabilidade import configurar_sentry
 from app.core.rate_limit import limiter
 from app.core.versao_cliente import CABECALHO_VERSAO, abaixo_do_minimo, interpretar
-from app.presentation import auth, entregas, geocode, health, rotas, tenants
+from app.presentation import (
+    admin,
+    auth,
+    entregas,
+    geocode,
+    health,
+    motorista,
+    painel,
+    rotas,
+    tenants,
+)
 
 settings = get_settings()
 configure_logging(settings.log_level, json=settings.app_env != "dev")
@@ -168,6 +178,9 @@ def create_app() -> FastAPI:
     app.include_router(entregas.router)
     app.include_router(geocode.router)
     app.include_router(tenants.router)
+    app.include_router(motorista.router)
+    app.include_router(painel.router)
+    app.include_router(admin.router)
 
     return app
 

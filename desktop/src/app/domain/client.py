@@ -41,6 +41,10 @@ class RotaGravada:
     codigo: int
     placa_veiculo: str
     status: str
+    #: Codigo do QR do manifesto ("K7M2Q-9XDTA"): o motorista entra na rota com ele.
+    codigo_acesso: str = ""
+    #: ISO 8601; ate quando o codigo vale.
+    acesso_expira_em: str = ""
 
 
 @dataclass(frozen=True)
@@ -147,15 +151,27 @@ class RoteirizacaoApiClient:
                 "criado_por_nome": rota.criado_por_nome,
                 "estacao": rota.estacao,
                 "idempotency_key": rota.idempotency_key,
+                "raio_base_m": rota.raio_base_m,
                 "entregas": rota.entregas,
             },
         )
+        acesso = corpo.get("acesso") or {}
         return RotaGravada(
             id=corpo["id"],
             codigo=corpo["codigo"],
             placa_veiculo=corpo["placa_veiculo"],
             status=corpo["status"],
+            codigo_acesso=acesso.get("codigo", ""),
+            acesso_expira_em=acesso.get("expira_em", ""),
         )
+
+    def gerar_novo_acesso(self, rota_id: str) -> tuple[str, str]:
+        """Codigo novo para o QR; o anterior e os aparelhos que entraram com ele param.
+
+        Devolve ``(codigo, expira_em)``.
+        """
+        corpo = self._post(f"/rotas/{rota_id}/acesso", {})
+        return corpo["codigo"], corpo["expira_em"]
 
     # ---------------------------------------------------------- http
 

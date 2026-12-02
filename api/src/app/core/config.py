@@ -65,6 +65,33 @@ class Settings(BaseSettings):
     versao_minima_desktop: str = Field("", alias="VERSAO_MINIMA_DESKTOP")
     versao_minima_mobile: str = Field("", alias="VERSAO_MINIMA_MOBILE")
 
+    # Comprovantes (foto e assinatura) em bucket S3 — Backblaze B2 (decisao D7).
+    # Sem configurar, a API recusa o envio com 503 em vez de perder o arquivo.
+    armazenamento_endpoint: str = Field("", alias="ARMAZENAMENTO_ENDPOINT")
+    armazenamento_regiao: str = Field("", alias="ARMAZENAMENTO_REGIAO")
+    armazenamento_bucket: str = Field("", alias="ARMAZENAMENTO_BUCKET")
+    armazenamento_chave_id: str = Field("", alias="ARMAZENAMENTO_CHAVE_ID")
+    armazenamento_chave_secreta: str = Field("", alias="ARMAZENAMENTO_CHAVE_SECRETA")
+
+    #: Chave do ``POST /admin/manutencao`` (chamado pelo agendamento do GitHub
+    #: Actions). Vazia = endpoint desligado.
+    admin_chave: str = Field("", alias="ADMIN_CHAVE")
+    #: Decisao D6: posicoes GPS por 60 dias (fotos: regra de ciclo de vida do bucket).
+    retencao_gps_dias: int = Field(60, alias="RETENCAO_GPS_DIAS", ge=1)
+    retencao_idempotencia_dias: int = Field(7, alias="RETENCAO_IDEMPOTENCIA_DIAS", ge=1)
+
+    @property
+    def armazenamento_configurado(self) -> bool:
+        return all(
+            (
+                self.armazenamento_endpoint,
+                self.armazenamento_regiao,
+                self.armazenamento_bucket,
+                self.armazenamento_chave_id,
+                self.armazenamento_chave_secreta,
+            )
+        )
+
     # Servicos de geo
     osrm_base_url: str = Field("http://localhost:5000", alias="OSRM_BASE_URL")
 

@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.domain.enums import OrigemEvento, StatusEntrega, StatusRota
+from app.domain.motorista import raio_por_precisao
 from app.infrastructure.db.models import (
     Entrega,
     EntregaStatusHist,
@@ -76,6 +77,12 @@ def criar_rota(
                 longitude=item.longitude,
                 geo_accuracy=item.geo_accuracy,
                 geo_provider=item.geo_provider,
+                cliente_nome=item.cliente_nome,
+                bairro=item.bairro,
+                cidade=item.cidade,
+                uf=item.uf,
+                peso_kg=item.peso_kg,
+                raio_m=raio_por_precisao(item.geo_accuracy, dados.raio_base_m),
             )
         )
     session.add(rota)

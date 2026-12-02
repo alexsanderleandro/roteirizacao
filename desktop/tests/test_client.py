@@ -118,3 +118,65 @@ def test_versao_recusada_mostra_o_pedido_de_atualizacao(monkeypatch: pytest.Monk
 
     with pytest.raises(ApiError, match="Atualize para a 0.2.0"):
         RoteirizacaoApiClient("http://api", "chave").autenticar(estacao="PDV-01")
+
+
+def test_criar_rota_devolve_o_codigo_do_motorista(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import date
+
+    from app.application.rota_final import RotaParaGravar
+
+    enviados: list[dict] = []
+
+    def fake_request(metodo, url, json, headers, timeout):
+        if url.endswith("/auth/estacao"):
+            return _RespostaFake(200, {"access_token": "t"})
+        enviados.append(json)
+        return _RespostaFake(
+            201,
+            {
+                "id": "r1",
+                "codigo": 42,
+                "placa_veiculo": "ABC1D23",
+                "status": "ROTA_GERADA",
+                "acesso": {"codigo": "K7M2Q-9XDTA", "expira_em": "2026-10-25T02:59:59Z"},
+            },
+        )
+
+    monkeypatch.setattr(client_module.httpx, "request", fake_request)
+    cliente = RoteirizacaoApiClient("http://api", "chave")
+    cliente.autenticar(estacao="PDV-01")
+
+    rota = cliente.criar_rota(
+        RotaParaGravar(
+            tenant_id="t1",
+            placa_veiculo="ABC1D23",
+            transportador_nome="T",
+            data_abertura=date(2026, 10, 22),
+            criado_por_nome="alex",
+            estacao="SRV/BANCO",
+            idempotency_key="k",
+            entregas=[],
+            raio_base_m=150,
+        )
+    )
+
+    assert rota.codigo_acesso == "K7M2Q-9XDTA"
+    assert rota.acesso_expira_em == "2026-10-25T02:59:59Z"
+    assert enviados[0]["raio_base_m"] == 150
+
+
+def test_gerar_novo_acesso(monkeypatch: pytest.MonkeyPatch) -> None:
+    urls: list[str] = []
+
+    def fake_request(metodo, url, json, headers, timeout):
+        urls.append(url)
+        if url.endswith("/auth/estacao"):
+            return _RespostaFake(200, {"access_token": "t"})
+        return _RespostaFake(200, {"codigo": "ZZZZZ-11111", "expira_em": "2026-10-25T02:59:59Z"})
+
+    monkeypatch.setattr(client_module.httpx, "request", fake_request)
+    cliente = RoteirizacaoApiClient("http://api", "chave")
+    cliente.autenticar(estacao="PDV-01")
+
+    assert cliente.gerar_novo_acesso("r1") == ("ZZZZZ-11111", "2026-10-25T02:59:59Z")
+    assert urls[-1] == "http://api/rotas/r1/acesso"

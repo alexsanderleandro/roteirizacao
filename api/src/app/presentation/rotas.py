@@ -9,11 +9,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.domain.enums import PerfilUsuario, StatusRota
+from app.domain.motorista import codigo_do_acesso, formatar_codigo
+from app.infrastructure.db import repo_motorista
 from app.infrastructure.db import repositories as repo
 from app.infrastructure.db.base import get_session
+from app.infrastructure.db.models import Rota
 from app.presentation.deps import LicenciadoAtual, exigir_perfil
-from app.presentation.schemas import RotaCreate, RotaRead
+from app.presentation.schemas import AcessoRead, RotaCreate, RotaRead
 
 router = APIRouter(prefix="/rotas", tags=["rotas"])
 
@@ -44,7 +48,46 @@ def criar_rota(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tenant nao encontrado")
     rota, criada = repo.criar_rota(session, dados)
     response.status_code = status.HTTP_201_CREATED if criada else status.HTTP_200_OK
-    return RotaRead.model_validate(rota)
+    resposta = RotaRead.model_validate(rota)
+    resposta.acesso = _acesso_atual(session, rota)
+    return resposta
+
+
+def _acesso_atual(session: Session, rota: Rota) -> AcessoRead:
+    """Codigo do QR da rota: o vigente (reenvio idempotente) ou um novo.
+
+    O codigo e derivado do id do acesso, entao o reenvio apos timeout recebe o
+    mesmo codigo que a primeira resposta perdida carregaria.
+    """
+    segredo = get_settings().jwt_secret
+    acesso = repo_motorista.acesso_vigente(session, rota.id)
+    if acesso is None:
+        acesso, codigo = repo_motorista.criar_acesso(session, rota, segredo)
+        session.commit()
+    else:
+        codigo = codigo_do_acesso(segredo, acesso.id)
+    return AcessoRead(codigo=formatar_codigo(codigo), expira_em=acesso.expira_em)
+
+
+@router.post(
+    "/{rota_id}/acesso", response_model=AcessoRead, dependencies=[Depends(_operador_ou_gerente)]
+)
+def gerar_novo_acesso(
+    rota_id: uuid.UUID, session: SessionDep, licenciado_id: LicenciadoAtual
+) -> AcessoRead:
+    """Codigo novo para o QR (manifesto perdido, motorista trocado).
+
+    Desliga o codigo anterior e os aparelhos que entraram com ele.
+    """
+    rota = repo.obter_rota(session, rota_id)
+    if rota is None or rota.tenant.licenciado_id != licenciado_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rota nao encontrada")
+    if rota.status in (StatusRota.CONCLUIDA, StatusRota.CANCELADA):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Rota ja encerrada")
+    repo_motorista.revogar_acessos(session, rota.id)
+    acesso, codigo = repo_motorista.criar_acesso(session, rota, get_settings().jwt_secret)
+    session.commit()
+    return AcessoRead(codigo=formatar_codigo(codigo), expira_em=acesso.expira_em)
 
 
 @router.get("", response_model=list[RotaRead], dependencies=[Depends(_operador_ou_gerente)])

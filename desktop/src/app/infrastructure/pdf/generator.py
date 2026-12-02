@@ -12,9 +12,11 @@ do nome completo para confirmar que chegou no lugar certo.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from xml.sax.saxutils import escape
 
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -42,7 +44,9 @@ class ManifestoPdfGenerator:
         resumo: ResumoRota,
         transportador: TransportadorRef,
         data_abertura: date,
+        acesso: tuple[str, str] | None = None,
     ) -> None:
+        """``acesso`` = (codigo, expira_em ISO) do QR do motorista, quando houver."""
         doc = SimpleDocTemplate(
             caminho_arquivo,
             pagesize=A4,
@@ -90,6 +94,9 @@ class ManifestoPdfGenerator:
                     estilo_meta,
                 )
             )
+        if acesso is not None and acesso[0]:
+            historia.append(Spacer(1, 6))
+            historia.append(_bloco_acesso(*acesso, estilos=estilos))
         historia.append(Spacer(1, 10))
 
         historia.append(_tabela_paradas(resumo.liberadas, estilos))
@@ -106,6 +113,44 @@ class ManifestoPdfGenerator:
             historia.append(_tabela_paradas(resumo.bloqueadas, estilos, mostrar_motivo=True))
 
         doc.build(historia)
+
+
+#: O conteudo do QR leva prefixo: o app recusa QR que nao seja de rota.
+PREFIXO_QR = "RTZ:"
+_BRASILIA = timezone(timedelta(hours=-3))
+
+
+def _qr(conteudo: str, lado: float = 92) -> Drawing:
+    widget = QrCodeWidget(conteudo)
+    x1, y1, x2, y2 = widget.getBounds()
+    desenho = Drawing(lado, lado, transform=[lado / (x2 - x1), 0, 0, lado / (y2 - y1), 0, 0])
+    desenho.add(widget)
+    return desenho
+
+
+def _bloco_acesso(codigo: str, expira_em: str, *, estilos) -> Table:
+    """QR do motorista e o codigo para digitar se a camera falhar."""
+    try:
+        validade = datetime.fromisoformat(expira_em).astimezone(_BRASILIA)
+        ate = f"<br/>Vale ate {validade.strftime('%d/%m/%Y %H:%M')}."
+    except ValueError:
+        ate = ""
+    texto = Paragraph(
+        "<b>Acesso do motorista</b><br/>"
+        "Escaneie com o app do motorista ou digite o codigo "
+        f'<font name="Courier-Bold" size="13">{escape(codigo)}</font>.{ate}',
+        ParagraphStyle("Acesso", parent=estilos["Normal"], fontSize=10, leading=15),
+    )
+    bloco = Table([[_qr(PREFIXO_QR + codigo), texto]], colWidths=[100, 395])
+    bloco.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("BOX", (0, 0), (-1, -1), 0.5, colors.lightgrey),
+            ]
+        )
+    )
+    return bloco
 
 
 def _tabela_paradas(paradas: tuple[Parada, ...], estilos, *, mostrar_motivo: bool = False) -> Table:

@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    # etapa-*: cada etapa da profissionalizacao roda o CI ja no push, antes do PR.
+    branches: [main, develop, "etapa-*"]
   pull_request:
 
 permissions:
@@ -39,7 +40,7 @@ jobs:
           uvx pip-audit --requirement /tmp/req.txt --disable-pip
 
   api-migracoes:
-    name: API (migracoes num PostgreSQL+PostGIS de verdade)
+    name: API (migracoes e integracao num PostgreSQL+PostGIS de verdade)
     runs-on: ubuntu-latest
     services:
       db:
@@ -67,7 +68,7 @@ jobs:
           version: "0.13.4"
           enable-cache: true
           cache-dependency-glob: api/uv.lock
-      - run: uv sync --frozen --no-dev
+      - run: uv sync --frozen
       - name: Ate a 0004, com um tenant ja gravado (como o Neon hoje)
         run: |
           uv run --no-sync alembic upgrade 0004
@@ -85,6 +86,10 @@ jobs:
           uv run --no-sync alembic downgrade base
           uv run --no-sync alembic upgrade head
           uv run --no-sync alembic current
+      - name: Fluxo do motorista ponta a ponta (QR, entrega, ocorrencia, painel)
+        env:
+          INTEGRACAO: "1"
+        run: uv run --no-sync pytest tests/integracao -v
 
   api-imagem:
     name: API (imagem Docker sobe e responde)

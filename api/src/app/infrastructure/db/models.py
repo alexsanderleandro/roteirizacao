@@ -10,21 +10,24 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from typing import Any
 
 import sqlalchemy as sa
 from geoalchemy2 import Geography
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy import ForeignKey, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.enums import (
     GeoAccuracy,
+    MotivoOcorrencia,
     OrigemEvento,
     PerfilUsuario,
     PlataformaDevice,
     StatusEntrega,
     StatusRota,
+    TipoComprovante,
 )
 from app.infrastructure.db.base import Base
 
@@ -35,6 +38,8 @@ status_rota_enum = SAEnum(StatusRota, name="status_rota", create_type=False)
 status_entrega_enum = SAEnum(StatusEntrega, name="status_entrega", create_type=False)
 geo_accuracy_enum = SAEnum(GeoAccuracy, name="geo_accuracy", create_type=False)
 origem_evento_enum = SAEnum(OrigemEvento, name="origem_evento", create_type=False)
+motivo_ocorrencia_enum = SAEnum(MotivoOcorrencia, name="motivo_ocorrencia", create_type=False)
+tipo_comprovante_enum = SAEnum(TipoComprovante, name="tipo_comprovante", create_type=False)
 
 
 class Licenciado(Base):
@@ -265,6 +270,19 @@ class Entrega(Base):
     status: Mapped[StatusEntrega] = mapped_column(
         status_entrega_enum, nullable=False, server_default=text("'PENDENTE'")
     )
+    # Migracao 0006 — o que o motorista ve e o que ele registra.
+    cliente_nome: Mapped[str | None] = mapped_column(sa.String(200))
+    bairro: Mapped[str | None] = mapped_column(sa.String(120))
+    cidade: Mapped[str | None] = mapped_column(sa.String(120))
+    uf: Mapped[str | None] = mapped_column(sa.String(2))
+    peso_kg: Mapped[float | None] = mapped_column(sa.Float)
+    #: Tolerancia da parada, derivada da precisao do ponto. None = sem verificacao.
+    raio_m: Mapped[int | None] = mapped_column(sa.Integer)
+    recebedor_nome: Mapped[str | None] = mapped_column(sa.String(200))
+    recebedor_documento: Mapped[str | None] = mapped_column(sa.String(40))
+    concluida_em: Mapped[datetime.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    #: Concluida longe do ponto (decisao D2: avisa e registra, nao bloqueia).
+    fora_do_raio: Mapped[bool | None] = mapped_column(sa.Boolean)
     criado_em: Mapped[datetime.datetime] = mapped_column(
         sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
@@ -294,6 +312,9 @@ class EntregaStatusHist(Base):
         origem_evento_enum, nullable=False, server_default=text("'MOBILE'")
     )
     observacao: Mapped[str | None] = mapped_column(sa.Text)
+    sessao_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sessao_motorista.id", ondelete="SET NULL")
+    )
 
 
 class PosicaoVeiculo(Base):
@@ -318,6 +339,142 @@ class PosicaoVeiculo(Base):
         sa.DateTime(timezone=True), nullable=False
     )
     recebido_em: Mapped[datetime.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    sessao_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sessao_motorista.id", ondelete="SET NULL")
+    )
+
+
+# --------------------------------------------------------------------------- #
+# App do motorista (migracao 0006)
+# --------------------------------------------------------------------------- #
+
+
+class RotaAcesso(Base):
+    """Codigo do QR do manifesto. So o hash fica aqui; o codigo e derivado do id."""
+
+    __tablename__ = "rota_acesso"
+    __table_args__ = (sa.UniqueConstraint("codigo_hash", name="uq_rota_acesso_codigo"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    rota_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("rota.id", ondelete="CASCADE"), nullable=False
+    )
+    codigo_hash: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    criado_em: Mapped[datetime.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    expira_em: Mapped[datetime.datetime] = mapped_column(sa.DateTime(timezone=True), nullable=False)
+    revogado_em: Mapped[datetime.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+    rota: Mapped[Rota] = relationship()
+
+
+class SessaoMotorista(Base):
+    """Um aparelho que entrou na rota com o codigo (decisao D1: qualquer aparelho)."""
+
+    __tablename__ = "sessao_motorista"
+    __table_args__ = (
+        sa.UniqueConstraint("acesso_id", "aparelho_id", name="uq_sessao_acesso_aparelho"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    rota_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("rota.id", ondelete="CASCADE"), nullable=False
+    )
+    acesso_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("rota_acesso.id", ondelete="CASCADE"), nullable=False
+    )
+    aparelho_id: Mapped[str] = mapped_column(sa.String(80), nullable=False)
+    plataforma: Mapped[PlataformaDevice] = mapped_column(plataforma_device_enum, nullable=False)
+    modelo: Mapped[str | None] = mapped_column(sa.String(80))
+    versao_app: Mapped[str | None] = mapped_column(sa.String(30))
+    motorista_nome: Mapped[str | None] = mapped_column(sa.String(200))
+    motorista_telefone: Mapped[str | None] = mapped_column(sa.String(40))
+    iniciada_em: Mapped[datetime.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    ultimo_contato_em: Mapped[datetime.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    revogada_em: Mapped[datetime.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+    rota: Mapped[Rota] = relationship()
+    acesso: Mapped[RotaAcesso] = relationship()
+
+
+class Ocorrencia(Base):
+    """Por que a entrega nao aconteceu (decisao D5)."""
+
+    __tablename__ = "ocorrencia"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    entrega_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entrega.id", ondelete="CASCADE"), nullable=False
+    )
+    sessao_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sessao_motorista.id", ondelete="SET NULL")
+    )
+    motivo: Mapped[MotivoOcorrencia] = mapped_column(motivo_ocorrencia_enum, nullable=False)
+    observacao: Mapped[str | None] = mapped_column(sa.Text)
+    latitude: Mapped[float | None] = mapped_column(sa.Float)
+    longitude: Mapped[float | None] = mapped_column(sa.Float)
+    capturado_em: Mapped[datetime.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False
+    )
+    registrada_em: Mapped[datetime.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+
+class Comprovante(Base):
+    """Foto ou assinatura de uma parada. O id vem do aparelho; o arquivo fica no B2."""
+
+    __tablename__ = "comprovante"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    rota_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("rota.id", ondelete="CASCADE"), nullable=False
+    )
+    sequencia: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    ocorrencia_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ocorrencia.id", ondelete="CASCADE")
+    )
+    sessao_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sessao_motorista.id", ondelete="SET NULL")
+    )
+    tipo: Mapped[TipoComprovante] = mapped_column(tipo_comprovante_enum, nullable=False)
+    #: Caminho no bucket, definido quando o app pede a URL de envio.
+    objeto: Mapped[str | None] = mapped_column(sa.String(255))
+    content_type: Mapped[str | None] = mapped_column(sa.String(40))
+    tamanho_bytes: Mapped[int | None] = mapped_column(sa.Integer)
+    sha256: Mapped[str | None] = mapped_column(sa.String(64))
+    criado_em: Mapped[datetime.datetime] = mapped_column(
+        sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    #: Preenchido quando a API confere que o arquivo chegou ao bucket.
+    recebido_em: Mapped[datetime.datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+
+class RequisicaoIdempotente(Base):
+    """Resposta de cada acao do app, para o reenvio da fila offline nao duplicar."""
+
+    __tablename__ = "requisicao_idempotente"
+    __table_args__ = (sa.UniqueConstraint("sessao_id", "chave", name="uq_requisicao_sessao_chave"),)
+
+    id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(always=True), primary_key=True)
+    sessao_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("sessao_motorista.id", ondelete="CASCADE"), nullable=False
+    )
+    chave: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    status_code: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    resposta: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    criado_em: Mapped[datetime.datetime] = mapped_column(
         sa.DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
 

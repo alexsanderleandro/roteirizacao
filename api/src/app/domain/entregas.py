@@ -4,22 +4,23 @@ from __future__ import annotations
 
 from app.domain.enums import StatusEntrega
 
-#: Para onde cada status pode ir. ``CONCLUIDA`` e ``CANCELADA`` sao finais: uma
-#: entrega concluida que "volta" a pendente apagaria a prova de que foi feita.
+_S = StatusEntrega
+
+#: Status em que a entrega nao muda mais. Uma entrega concluida que "volta" a
+#: pendente apagaria a prova de que foi feita.
+FINAIS: frozenset[StatusEntrega] = frozenset({_S.CONCLUIDA, _S.CANCELADA, _S.NAO_ENTREGUE})
+
+#: Para onde cada status pode ir.
 #:
 #: ``PENDENTE -> CONCLUIDA`` direto e permitido de proposito: o motorista que
-#: chega e entrega sem ter tocado em "iniciar" nao pode ficar travado, ainda mais
+#: chega e entrega sem ter tocado em "chegada" nao pode ficar travado, ainda mais
 #: com a acao vindo de uma fila offline. ``EM_ANDAMENTO -> PENDENTE`` cobre o
-#: "comecei esta, mas vou fazer outra antes".
+#: cliente ausente ou o estabelecimento fechado ("tento de novo depois").
+#: ``CANCELADA`` e do escritorio; ``NAO_ENTREGUE``, do motorista (ocorrencia).
 TRANSICOES: dict[StatusEntrega, frozenset[StatusEntrega]] = {
-    StatusEntrega.PENDENTE: frozenset(
-        {StatusEntrega.EM_ANDAMENTO, StatusEntrega.CONCLUIDA, StatusEntrega.CANCELADA}
-    ),
-    StatusEntrega.EM_ANDAMENTO: frozenset(
-        {StatusEntrega.PENDENTE, StatusEntrega.CONCLUIDA, StatusEntrega.CANCELADA}
-    ),
-    StatusEntrega.CONCLUIDA: frozenset(),
-    StatusEntrega.CANCELADA: frozenset(),
+    _S.PENDENTE: frozenset({_S.EM_ANDAMENTO, _S.CONCLUIDA, _S.CANCELADA, _S.NAO_ENTREGUE}),
+    _S.EM_ANDAMENTO: frozenset({_S.PENDENTE, _S.CONCLUIDA, _S.CANCELADA, _S.NAO_ENTREGUE}),
+    **{final: frozenset() for final in FINAIS},
 }
 
 

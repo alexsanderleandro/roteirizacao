@@ -46,6 +46,29 @@ uv run python -m app.cli --help
 
 Detalhes e passo a passo em [docs/DEPLOY.md](../docs/DEPLOY.md#3-chaves-de-estação-cli).
 
+## App do motorista
+
+Contrato aprovado na Etapa 3. O motorista entra pelo QR do manifesto (`POST /motorista/acesso`)
+e recebe um token que só enxerga aquela rota. Toda ação que muda estado exige o cabeçalho
+`Idempotency-Key`: reenviar a mesma ação devolve a resposta guardada, sem gravar de novo.
+
+| Endpoint | Quem | O que faz |
+|---|---|---|
+| `POST /motorista/acesso` | público (limite de tentativas) | código do QR → token da rota |
+| `GET /motorista/rota` | app | paradas na ordem do desktop |
+| `POST /motorista/rota/iniciar` · `/finalizar` | app | finalizar exige desfecho em toda parada |
+| `POST /motorista/paradas/{n}/chegada` · `/concluir` | app | concluir exige foto e assinatura |
+| `POST /motorista/entregas/{id}/ocorrencia` | app | ausente/fechado não encerram; os demais viram `NAO_ENTREGUE` |
+| `POST /motorista/comprovantes/{id}/envio` · `/confirmar` | app | URL assinada para o B2 e conferência do arquivo |
+| `POST /motorista/telemetria` | app | posições em lote; guarda 1 a cada 30 s |
+| `POST /rotas/{id}/acesso` | estação | código novo; desliga o antigo |
+| `GET /painel/rotas?data=` · `/rotas/{id}/trajeto` · `/entregas/{id}/comprovantes` | estação | acompanhamento |
+| `WS /ws/painel` | estação (token na 1ª mensagem) | eventos ao vivo |
+| `POST /admin/manutencao` | `X-Admin-Chave` | limpeza diária |
+
+Os testes de integração do fluxo completo ficam em `tests/integracao/` e rodam no CI contra
+PostGIS (`INTEGRACAO=1`).
+
 ## Imagem e deploy
 
 `Dockerfile` (multi-stage com uv, usuário não-root) e o [render.yaml](../render.yaml) na
@@ -92,3 +115,4 @@ commitar.
 | 0003 | `rota.criado_por_nome` e `rota.estacao` — rastreabilidade sem FK para `usuario_painel` |
 | 0004 | `rota.idempotency_key` — reenviar `POST /rotas` após timeout não duplica a rota |
 | 0005 | `licenciado` + `estacao_chave`; `tenant_origem.licenciado_id` (escopo por cliente do produto) |
+| 0006 | App do motorista: `rota_acesso`, `sessao_motorista`, `ocorrencia`, `comprovante`, `requisicao_idempotente`; dados do cliente e recebedor em `entrega`; status `NAO_ENTREGUE` |

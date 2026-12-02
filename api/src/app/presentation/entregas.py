@@ -42,6 +42,13 @@ def atualizar_status(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Perfil sem permissao para esta operacao",
         )
+    if "sessao_id" in subject:
+        # O app pelo QR conclui por /motorista/paradas/{n}/concluir, que exige
+        # foto e assinatura. Por aqui ele concluiria sem comprovante nenhum.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Use os endpoints /motorista para registrar entregas",
+        )
 
     entrega = repo.obter_entrega(session, entrega_id)
     # Entrega fora do alcance responde 404, igual a inexistente: 403 confirmaria

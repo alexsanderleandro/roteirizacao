@@ -11,10 +11,12 @@ import uuid
 from types import SimpleNamespace
 
 os.environ.setdefault(
-    "DATABASE_URL", "postgresql+psycopg://user:pass@localhost:5432/roteirizacao_test"
+    "DATABASE_URL",
+    "postgresql+psycopg://user:pass@localhost:5432/roteirizacao_test?connect_timeout=1",
 )
 os.environ.setdefault(
-    "MIGRATION_DATABASE_URL", "postgresql+psycopg://user:pass@localhost:5432/roteirizacao_test"
+    "MIGRATION_DATABASE_URL",
+    "postgresql+psycopg://user:pass@localhost:5432/roteirizacao_test?connect_timeout=1",
 )
 os.environ.setdefault("JWT_SECRET", "segredo-de-teste-com-mais-de-32-caracteres")
 # O padrao e "prod"; os testes rodam como dev.
@@ -31,8 +33,15 @@ CHAVE_ID_TESTE = uuid.UUID("22222222-2222-4222-8222-222222222222")
 
 
 @pytest.fixture(autouse=True)
-def _chave_de_estacao_falsa(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Troca a consulta da tabela ``estacao_chave`` por um fake em memoria."""
+def _chave_de_estacao_falsa(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Troca a consulta da tabela ``estacao_chave`` por um fake em memoria.
+
+    Os testes de integracao (marcador ``integracao``) usam o banco de verdade.
+    """
+    if request.node.get_closest_marker("integracao"):
+        return
     from app.infrastructure.db import repositories as repo
     from app.infrastructure.security import hash_chave
 

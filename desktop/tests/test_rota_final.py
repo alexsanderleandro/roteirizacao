@@ -202,3 +202,38 @@ def test_dados_gerais_da_rota():
     assert rota.criado_por_nome == "Alex Leandro"
     assert rota.estacao == "CEOSOFT-SERV1/PEDREIRA"
     assert rota.data_abertura == date(2026, 7, 16)
+
+
+def test_payload_leva_o_que_o_motorista_ve_na_parada():
+    paradas = agrupar_por_endereco([_nota("1", "C1", cliente_nome="  RIO WORD LTDA ")])
+    rota = montar_rota_para_gravar(
+        tenant_id="t1",
+        resumo=resumir_rota(paradas, None),
+        transportador=_transportador(),
+        data_abertura=date(2026, 7, 16),
+        estacao="SRV/BANCO",
+        usuario="alex",
+        raio_base_m=150,
+    )
+
+    entrega = rota.entregas[0]
+    assert entrega["cliente_nome"] == "RIO WORD LTDA"
+    assert (entrega["bairro"], entrega["cidade"], entrega["uf"]) == ("MARE", "RIO DE JANEIRO", "RJ")
+    assert entrega["peso_kg"] == 1000.0
+    assert rota.raio_base_m == 150
+
+
+def test_texto_longo_do_erp_e_cortado_no_tamanho_da_api():
+    """Um cadastro longo no ERP nao pode barrar a gravacao da rota com 422."""
+    paradas = agrupar_por_endereco([_nota("1", "C1", cliente_nome="X" * 300, uf="RJX")])
+    rota = montar_rota_para_gravar(
+        tenant_id="t1",
+        resumo=resumir_rota(paradas, None),
+        transportador=_transportador(),
+        data_abertura=date(2026, 7, 16),
+        estacao="SRV/BANCO",
+        usuario="alex",
+    )
+
+    assert len(rota.entregas[0]["cliente_nome"]) == 200
+    assert rota.entregas[0]["uf"] == "RJ"
