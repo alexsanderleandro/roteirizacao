@@ -1,37 +1,61 @@
-"""Ponto de entrada do Desktop (Kivy/KivyMD).
+"""Ponto de entrada do Desktop (PySide6).
 
-Fase 0: app minimo que sobe e mostra um placeholder. As telas reais (login
-multi-banco/empresa, painel, mapa) entram a partir da Fase 2. O import do Kivy
-fica dentro de ``main()`` para manter o modulo importavel em ambiente sem GUI/CI.
+Assistente de sete etapas — base → login → empresas → transportador → cargas →
+montagem → fechamento — que fecha com a rota gravada no banco central e o
+manifesto em PDF.
+
+O import do Qt fica dentro de ``main()`` para o módulo continuar importável em
+ambiente sem interface gráfica — é assim que o CI coleta os testes.
 """
 
 from __future__ import annotations
 
-from app import __version__
-from app.core.config import get_settings
+import sys
+from collections.abc import Callable
+from typing import Any
 
 
-def main() -> None:
-    from kivymd.app import MDApp
-    from kivymd.uix.label import MDLabel
-    from kivymd.uix.screen import MDScreen
+def _fazer_excepthook(log: Any) -> Callable[[type[BaseException], BaseException, Any], None]:
+    """Loga qualquer excecao nao tratada antes de deixar o Qt/Python seguir o padrao.
 
-    settings = get_settings()
+    Sem isso, um bug fora de um ``try`` na thread da interface fecha o app em
+    silencio (ou so imprime no console, que ninguem esta olhando em campo) — o
+    chamado de suporte vira "travou, não sei o que fiz".
+    """
 
-    class RoteirizacaoApp(MDApp):
-        def build(self) -> MDScreen:
-            self.title = f"Roteirizacao Desktop v{__version__}"
-            screen = MDScreen()
-            screen.add_widget(
-                MDLabel(
-                    text=f"Roteirizacao Desktop\nAPI: {settings.api_base_url}",
-                    halign="center",
-                )
-            )
-            return screen
+    def _excepthook(tipo: type[BaseException], valor: BaseException, tb: Any) -> None:
+        log.error("app.excecao_nao_tratada", exc_info=(tipo, valor, tb))
+        sys.__excepthook__(tipo, valor, tb)
 
-    RoteirizacaoApp().run()
+    return _excepthook
+
+
+def main() -> int:
+    from PySide6.QtWidgets import QApplication
+
+    from app.core.config import get_settings
+    from app.core.logging import configure_logging, get_logger
+    from app.presentation.main_window import JanelaPrincipal
+    from app.presentation.tema import aplicar_tema, carregar_tema
+
+    configure_logging(get_settings().log_level)
+    log = get_logger(__name__)
+    log.info("app.startup")
+    sys.excepthook = _fazer_excepthook(log)
+
+    app = QApplication(sys.argv)
+    # Nome e organizacao antes de qualquer QSettings: sao eles que definem onde a
+    # preferencia de tema e gravada (HKCU\Software\CEOSoftware\Roteirizacao).
+    app.setApplicationName("Roteirizacao")
+    app.setOrganizationName("CEOSoftware")
+
+    # Aplica antes de criar a janela, para nao haver troca de cor na abertura.
+    aplicar_tema(carregar_tema(), persistir=False)
+
+    janela = JanelaPrincipal()
+    janela.show()
+    return app.exec()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

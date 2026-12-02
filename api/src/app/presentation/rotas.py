@@ -6,7 +6,7 @@ import datetime
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.domain.enums import PerfilUsuario, StatusRota
@@ -31,9 +31,14 @@ _operador_ou_gerente = exigir_perfil(
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(_operador_ou_gerente)],
 )
-def criar_rota(dados: RotaCreate, session: SessionDep) -> RotaRead:
-    """Cria a rota e suas entregas (snapshot do ERP)."""
-    rota = repo.criar_rota(session, dados)
+def criar_rota(dados: RotaCreate, session: SessionDep, response: Response) -> RotaRead:
+    """Cria a rota e suas entregas (snapshot do ERP).
+
+    Reenviar o mesmo ``idempotency_key`` (retry apos timeout) devolve a rota ja
+    gravada com 200 em vez de duplicar com um novo 201.
+    """
+    rota, criada = repo.criar_rota(session, dados)
+    response.status_code = status.HTTP_201_CREATED if criada else status.HTTP_200_OK
     return RotaRead.model_validate(rota)
 
 

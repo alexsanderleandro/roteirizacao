@@ -33,6 +33,10 @@ class StatusEntrega(StrEnum):
 
 class GeoAccuracy(StrEnum):
     EXATO = "EXATO"
+    #: Acrescentado na migracao 0002. Nivel de rua e o caso dominante no Brasil:
+    #: o Nominatim achou 7 de 12 enderecos reais testados e nenhum no numero da
+    #: casa — 6 vieram como 'road'. Ver docs/ARQUITETURA.md secao 8.3.
+    RUA = "RUA"
     CEP = "CEP"
     MUNICIPIO = "MUNICIPIO"
     MANUAL = "MANUAL"

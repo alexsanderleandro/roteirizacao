@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote_plus
 
 import pyodbc
 
@@ -38,7 +39,7 @@ class DBConfig:
     timeout_seconds: int = 10
 
 
-def _build_conn_str(cfg: DBConfig) -> str:
+def build_conn_str(cfg: DBConfig) -> str:
     base = [
         f"DRIVER={{{cfg.driver}}}",
         f"SERVER={cfg.server}",
@@ -60,12 +61,21 @@ def _build_conn_str(cfg: DBConfig) -> str:
     return ";".join(base) + ";"
 
 
+def sqlalchemy_url(cfg: DBConfig) -> str:
+    """``DBConfig`` -> URL SQLAlchemy, reusando a mesma string ODBC do pyodbc.
+
+    Mantem um unico lugar decidindo driver, criptografia e modo de autenticacao:
+    o ``SQLAlchemyErpRepository`` conecta exatamente como o login conectou.
+    """
+    return "mssql+pyodbc:///?odbc_connect=" + quote_plus(build_conn_str(cfg))
+
+
 @contextmanager
 def get_connection(cfg: DBConfig, autocommit: bool = False) -> Iterator[pyodbc.Connection]:
     """Context manager de conexao pyodbc."""
     conn: pyodbc.Connection | None = None
     try:
-        conn = pyodbc.connect(_build_conn_str(cfg), autocommit=autocommit)
+        conn = pyodbc.connect(build_conn_str(cfg), autocommit=autocommit)
         yield conn
     finally:
         if conn is not None:
@@ -112,17 +122,20 @@ def list_databases(cfg: DBConfig, include_system: bool = False) -> list[str]:
 
 def list_companies(
     cfg: DBConfig,
-    table: str = "dbo.empresas",
-    cod_field: str = "codempresa",
-    name_field: str = "nomeempresa",
-    only_active: bool = False,
-    active_field: str = "inativosn",
+    table: str = "dbo.Empresas",
+    cod_field: str = "CodEmpresa",
+    name_field: str = "NomeEmpresa",
 ) -> list[tuple[str, str]]:
-    """Lista empresas (codempresa, nomeempresa) do banco selecionado, ordenadas por nome."""
-    where = f"WHERE ISNULL({active_field}, 0) = 0" if only_active else ""
+    """Lista empresas (CodEmpresa, NomeEmpresa) do banco selecionado, ordenadas por nome.
+
+    A tabela ``Empresas`` do ERP nao tem coluna de inativo (conferido no schema
+    real), por isso nao ha filtro de ativas — o antigo parametro ``only_active``
+    montava um ``WHERE ISNULL(inativosn, 0) = 0`` que quebrava com "Invalid column
+    name". O recorte por usuario e feito por ``Usuarios.EmpresasAutorizado``.
+    """
     sql = (
         f"SELECT {cod_field} AS CodEmpresa, {name_field} AS NomeEmpresa "
-        f"FROM {table} WITH (NOLOCK) {where} ORDER BY {name_field}"
+        f"FROM {table} WITH (NOLOCK) ORDER BY {name_field}"
     )
     out: list[tuple[str, str]] = []
     with get_connection(cfg) as conn:
@@ -148,8 +161,12 @@ def verify_user(
 ) -> dict[str, Any] | None:
     """Valida credenciais via csspValidaSenha + flags da tabela Usuarios.
 
-    Retorna o dict do usuario (CodUsuario, NomeUsuario, InativosN, PDVGerenteSN)
+    Retorna o dict do usuario (CodUsuario, NomeUsuario, InativoSN, PDVGerenteSN)
     em caso de sucesso, ou ``None`` em falha. Senha nunca e logada.
+
+    ``InativoSN``/``PDVGerenteSN`` sao colunas ``bit`` (1 = inativo / 1 = gerente),
+    confirmadas contra o schema real do ERP. O legado authentication.py usa
+    ``InativosN``, com 's' no meio, que NAO existe na tabela.
     """
     if not username:
         return None
@@ -170,7 +187,8 @@ def verify_user(
         # 2) Flags / dados do usuario.
         try:
             cur.execute(
-                f"SELECT CodUsuario, {username_field} AS NomeUsuario, InativosN, PDVGerenteSN "
+                f"SELECT CodUsuario, {username_field} AS NomeUsuario, "
+                f"InativoSN, PDVGerenteSN, EmpresasAutorizado "
                 f"FROM {user_table} WITH (NOLOCK) WHERE {username_field} = ?",
                 (username,),
             )
@@ -178,15 +196,20 @@ def verify_user(
         except pyodbc.Error:
             row = None
 
+        # Sem linha em Usuarios nao ha como avaliar InativosN/PDVGerenteSN. Antes o
+        # codigo devolvia um usuario generico aqui, o que liberava o login de contas
+        # inativas sempre que a SP aprovasse a senha mas o SELECT falhasse.
         if not row:
-            return {"CodUsuario": 0, "NomeUsuario": username}
+            return None
 
         cod = int(row[0]) if row[0] is not None else 0
         nome_usuario = str(row[1]) if row[1] is not None else ""
-        inativos = int(row[2]) if row[2] is not None else 1
+        # Na duvida (NULL), trata como inativo e nao-gerente: nega o acesso.
+        inativo = int(row[2]) if row[2] is not None else 1
         gerente = int(row[3]) if row[3] is not None else 0
+        empresas_autorizado = str(row[4]) if row[4] is not None else ""
 
-        if require_active and inativos != 0:
+        if require_active and inativo != 0:
             return None
         if require_manager and gerente != 1:
             return None
@@ -194,6 +217,7 @@ def verify_user(
         return {
             "CodUsuario": cod,
             "NomeUsuario": nome_usuario,
-            "InativosN": inativos,
+            "InativoSN": inativo,
             "PDVGerenteSN": gerente,
+            "EmpresasAutorizado": empresas_autorizado,
         }

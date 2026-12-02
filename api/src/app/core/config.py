@@ -5,8 +5,13 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: Chaves que so fazem sentido em desenvolvimento — nunca em produção.
+_JWT_SECRET_FRACOS = {"change-me", "changeme", "secret", ""}
+#: Comprimento minimo recomendado (RFC 7518 §3.2) para uma chave HS256.
+_JWT_SECRET_TAMANHO_MINIMO = 32
 
 
 class Settings(BaseSettings):
@@ -30,6 +35,14 @@ class Settings(BaseSettings):
 
     # Auth / JWT
     jwt_secret: str = Field("change-me", alias="JWT_SECRET")
+
+    #: Chave que cada instalacao do Desktop apresenta para obter um JWT de
+    #: estacao. Quem autentica a PESSOA continua sendo o ERP do cliente; esta
+    #: chave autentica a INSTALACAO perante a API.
+    #:
+    #: Vazia por padrao de proposito: sem chave configurada o endpoint recusa
+    #: tudo, em vez de aceitar tudo.
+    app_api_key: str = Field("", alias="APP_API_KEY")
     jwt_algorithm: str = Field("HS256", alias="JWT_ALGORITHM")
     access_token_expire_minutes: int = Field(60, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
     refresh_token_expire_days: int = Field(30, alias="REFRESH_TOKEN_EXPIRE_DAYS")
@@ -39,13 +52,45 @@ class Settings(BaseSettings):
     log_level: str = Field("INFO", alias="LOG_LEVEL")
     cors_origins: str = Field("http://localhost", alias="CORS_ORIGINS")
 
-    # Servicos de geo (Fase 4)
+    # Servicos de geo
     osrm_base_url: str = Field("http://localhost:5000", alias="OSRM_BASE_URL")
-    nominatim_base_url: str = Field("http://localhost:8080", alias="NOMINATIM_BASE_URL")
+
+    # Nominatim publico por padrao: instancia propria nao resolveria o problema
+    # brasileiro (o OSM nao tem numeracao predial na maior parte das ruas), entao
+    # nao ha ganho em exigir um servidor local para comecar.
+    nominatim_base_url: str = Field(
+        "https://nominatim.openstreetmap.org", alias="NOMINATIM_BASE_URL"
+    )
+    #: A politica de uso do Nominatim exige User-Agent identificavel, com contato.
+    #: Trocar pelo contato real antes de distribuir ao cliente.
+    nominatim_user_agent: str = Field(
+        "RoteirizacaoApp/0.1 (+https://ceosoftware.com.br)", alias="NOMINATIM_USER_AGENT"
+    )
 
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @model_validator(mode="after")
+    def _recusar_segredo_fraco_fora_de_dev(self) -> Settings:
+        """``change-me`` sem ninguem notar e o jeito mais silencioso de vazar a API inteira.
+
+        Um JWT assinado com chave fraca ou padrao pode ser forjado por qualquer
+        um — quem tiver a chave (publica no repositorio) emite token de
+        ``ADMIN`` para si mesmo. Fora de ``dev``, recusa subir em vez de logar
+        um aviso que ninguem le antes do primeiro incidente.
+        """
+        if self.app_env == "dev":
+            return self
+        fraco = self.jwt_secret.lower() in _JWT_SECRET_FRACOS
+        curto = len(self.jwt_secret) < _JWT_SECRET_TAMANHO_MINIMO
+        if fraco or curto:
+            raise ValueError(
+                f"JWT_SECRET invalido para APP_ENV={self.app_env!r}: precisa de pelo menos "
+                f"{_JWT_SECRET_TAMANHO_MINIMO} caracteres e nao pode ser um valor padrao/fraco "
+                '(gere um com `python -c "import secrets; print(secrets.token_urlsafe(48))"`).'
+            )
+        return self
 
 
 @lru_cache

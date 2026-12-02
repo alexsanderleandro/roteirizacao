@@ -29,10 +29,67 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+class EstacaoLoginRequest(BaseModel):
+    """Login da instalacao do Desktop, nao da pessoa.
+
+    A pessoa e autenticada no ERP do cliente. ``estacao`` e ``usuario`` entram no
+    token apenas para rastreabilidade nos logs — nao valem como credencial.
+    """
+
+    chave: str
+    estacao: str = ""
+    usuario: str = ""
+
+
 class TokenData(BaseModel):
     sub: str
     type: str
     perfil: str | None = None
+
+
+# --------------------------------------------------------------------------- #
+# Geocodificacao
+# --------------------------------------------------------------------------- #
+
+
+class EnderecoParaGeocode(BaseModel):
+    """Um endereco cru do ERP. A normalizacao acontece na API."""
+
+    endereco: str
+    numero: str = ""
+    bairro: str = ""
+    cidade: str = ""
+    uf: str = ""
+    cep: str = ""
+
+
+class GeocodeRequest(BaseModel):
+    #: Todas as paradas da rota de uma vez: enderecos repetidos sao resolvidos
+    #: uma unica vez, e o cache atende a maioria.
+    enderecos: list[EnderecoParaGeocode] = Field(min_length=1, max_length=500)
+
+
+class GeocodeResultado(BaseModel):
+    hash_endereco: str
+    latitude: float | None
+    longitude: float | None
+    #: EXATO | RUA | CEP | MUNICIPIO | MANUAL | FALHOU
+    accuracy: str
+    provider: str
+    #: Veio do cache (nao consumiu quota do Nominatim)?
+    do_cache: bool
+    #: Serve para guiar o motorista? MUNICIPIO e FALHOU nao servem.
+    utilizavel: bool
+
+
+class GeocodeResponse(BaseModel):
+    #: Na mesma ordem dos enderecos enviados.
+    resultados: list[GeocodeResultado]
+
+
+class AjusteManualRequest(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
 
 
 # --------------------------------------------------------------------------- #
@@ -54,6 +111,9 @@ class EntregaCreate(BaseModel):
     numero_end: str | None = None
     latitude: float | None = None
     longitude: float | None = None
+    #: EXATO | RUA | CEP | MUNICIPIO | MANUAL | FALHOU
+    geo_accuracy: str | None = None
+    geo_provider: str | None = None
 
 
 class EntregaRead(BaseModel):
@@ -74,6 +134,8 @@ class EntregaRead(BaseModel):
     numero_end: str | None = None
     latitude: float | None = None
     longitude: float | None = None
+    geo_accuracy: str | None = None
+    geo_provider: str | None = None
     status: StatusEntrega
     criado_em: datetime.datetime
 
@@ -99,6 +161,14 @@ class RotaCreate(BaseModel):
     data_abertura: datetime.date
     distancia_total_m: int | None = None
     tempo_estimado_s: int | None = None
+    #: Sem FK para usuario_painel (a estacao autentica por chave, nao por
+    #: usuario real dessa tabela) — texto simples, so para rastreabilidade.
+    criado_por_nome: str | None = None
+    estacao: str | None = None
+    #: Hash deterministico do conteudo da rota, calculado pelo desktop. Reenviar
+    #: a mesma chave (retry apos timeout) devolve a rota ja gravada, sem duplicar.
+    #: None para chamadas que ainda nao mandam a chave.
+    idempotency_key: str | None = Field(default=None, max_length=64)
     entregas: list[EntregaCreate] = Field(default_factory=list)
 
 
@@ -116,5 +186,30 @@ class RotaRead(BaseModel):
     distancia_total_m: int | None = None
     tempo_estimado_s: int | None = None
     criado_por: uuid.UUID | None = None
+    criado_por_nome: str | None = None
+    estacao: str | None = None
     criado_em: datetime.datetime
     entregas: list[EntregaRead] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------- #
+# Tenant
+# --------------------------------------------------------------------------- #
+
+
+class TenantResolveRequest(BaseModel):
+    """Identifica o par banco ERP + empresa. Resolvido para um tenant_id."""
+
+    banco_ref: str
+    cod_empresa: int
+    nome_empresa: str | None = None
+
+
+class TenantRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    banco_ref: str
+    cod_empresa: int
+    nome_empresa: str | None = None
+    ativo: bool

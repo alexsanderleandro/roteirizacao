@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="leaflet.css">
+<script src="leaflet.js"></script>
+<!-- qwebchannel.js nao e distribuido como arquivo: vem de um recurso interno do
+     Qt e e injetado pelo Python (ver mapa.py) antes deste documento rodar. -->
+<style>
+  html, body, #mapa { height: 100%; margin: 0; }
+  .rotulo-parada {
+    background: #1a56a0; color: #fff; border: 2px solid #fff; border-radius: 50%;
+    width: 26px; height: 26px; line-height: 22px; text-align: center;
+    font: bold 12px sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.4);
+  }
+  /* Precisao ruim: o operador precisa ver de longe qual pino conferir. */
+  .imprecisa { background: #b3261e; }
+  .ajustada  { background: #1e7b34; }
+  .atual     { outline: 3px solid #ffb300; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div id="mapa"></div>
+<script>
+// Centro inicial: Rio de Janeiro. Substituido assim que houver paradas.
+const mapa = L.map('mapa').setView([-22.9068, -43.1729], 11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap'
+}).addTo(mapa);
+
+let ponte = null;
+let marcadores = {};
+
+function classeDoPino(parada, atual) {
+  let c = 'rotulo-parada';
+  if (parada.accuracy === 'MANUAL') c += ' ajustada';
+  else if (parada.imprecisa) c += ' imprecisa';
+  if (atual) c += ' atual';
+  return c;
+}
+
+function icone(parada, atual) {
+  return L.divIcon({
+    className: '',
+    html: `<div class="${classeDoPino(parada, atual)}">${parada.ordem}</div>`,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+  });
+}
+
+/** Redesenha todos os pinos. Chamado pelo Python. */
+function desenharParadas(json) {
+  const paradas = JSON.parse(json);
+  Object.values(marcadores).forEach(m => mapa.removeLayer(m));
+  marcadores = {};
+
+  const pontos = [];
+  paradas.forEach(p => {
+    if (p.latitude === null || p.longitude === null) return;
+    const m = L.marker([p.latitude, p.longitude], {
+      icon: icone(p, false),
+      draggable: true,
+      title: p.titulo,
+    }).addTo(mapa);
+
+    m.bindTooltip(`<b>${p.ordem}. ${p.titulo}</b><br>${p.endereco}<br><i>${p.rotulo_precisao}</i>`);
+    m.on('dragend', ev => {
+      const pos = ev.target.getLatLng();
+      if (ponte) ponte.pino_arrastado(p.hash_endereco, pos.lat, pos.lng);
+    });
+    m.on('click', () => { if (ponte) ponte.pino_clicado(p.hash_endereco); });
+
+    m.paradaInfo = p;
+    marcadores[p.hash_endereco] = m;
+    pontos.push([p.latitude, p.longitude]);
+  });
+
+  if (pontos.length === 1) mapa.setView(pontos[0], 16);
+  else if (pontos.length > 1) mapa.fitBounds(pontos, { padding: [40, 40] });
+}
+
+/** Destaca o pino da parada selecionada na lista. */
+function destacar(hash) {
+  Object.entries(marcadores).forEach(([h, m]) => {
+    m.setIcon(icone(m.paradaInfo, h === hash));
+    if (h === hash) m.openTooltip();
+  });
+}
+
+new QWebChannel(qt.webChannelTransport, canal => {
+  ponte = canal.objects.ponte;
+  if (ponte && ponte.pronto) ponte.pronto();
+});
+</script>
+</body>
+</html>

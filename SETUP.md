@@ -19,11 +19,14 @@ copy .env.example .env            # edite com as connection strings do Neon
 uvicorn app.main:app --reload     # http://127.0.0.1:8000/health  e  /docs
 ```
 
-## desktop/ (Kivy/KivyMD)
+## desktop/ (PySide6)
+
+Exige Python 3.13. O assistente lê o `cslogin.xml` (padrão: `C:\ceosoftware`) e
+conecta ao SQL Server por Windows Authentication.
 
 ```bash
 cd desktop
-python -m venv .venv
+py -3.13 -m venv .venv
 .venv\Scripts\activate
 pip install -e ".[dev]"
 python -m app.main

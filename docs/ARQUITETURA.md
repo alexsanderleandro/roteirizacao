@@ -1,12 +1,17 @@
 # Sistema de Roteirização e Monitoramento de Entregas — Análise Arquitetural
 
-> **Status:** Proposta para aprovação. Nenhum código de aplicação foi gerado ainda.
-> **Versão do documento:** 0.1 — 2026-06-15
-> **Autor:** Arquitetura (proposta)
+> **Status:** Aprovada e em execução. Desktop e API cobrem hoje o ciclo completo de montagem de
+> rota (login → seleção → montagem → geocodificação → PDF → gravação no banco central); mobile
+> ainda é só o shell da Fase 0. Ver [README.md](../README.md#status) para o status por fase e
+> [AUDITORIA-FASE0.md](AUDITORIA-FASE0.md) para o que mudou desde esta proposta original.
+> **Versão do documento:** 0.2 — 2026-09-14 (texto original de 0.1 preservado abaixo; só o
+> status foi atualizado — decisões tomadas depois estão marcadas inline, como em §8).
+> **Autor:** Arquitetura (proposta original), com anotações de implementação
 
 Este documento contém a análise arquitetural completa solicitada **antes** da geração de
 código: riscos, desafios, custos, tecnologias, modelagem do banco central, comunicação entre
-sistemas e cronograma. A geração da base de código só inicia após aprovação.
+sistemas e cronograma. A geração de código já está em andamento — o texto abaixo é a proposta
+original; § 8 registra as decisões tomadas durante a implementação.
 
 ---
 
@@ -19,12 +24,13 @@ Três aplicações independentes, comunicação centralizada pela API.
             │                        ERP (cliente)                          │
             │   SQL Server / PostgreSQL on-premise — MÚLTIPLOS bancos        │
             │   Cargas · NotaSaida · NotaSaidaAdicionaisNFe ·               │
+            │   Clientes · ClientesEnderecosAdicionais ·                     │
             │   Transportadores · SerieNotaFiscal · Usuarios                 │
             └───────────────▲──────────────────────────────────────────────┘
                             │ (somente leitura, por banco/empresa)
                             │
             ┌───────────────┴───────────────┐
-            │      DESKTOP (Kivy/KivyMD)     │   Operador / Gerente
+            │        DESKTOP (PySide6)       │   Operador / Gerente
             │  - Licença .key                │
             │  - Login (cslogin.xml + ERP)   │
             │  - Multi-banco / multi-empresa │
@@ -66,7 +72,7 @@ há escrita do sistema no ERP do cliente — reduz risco e responsabilidade.
 
 | # | Decisão | Justificativa |
 |---|---------|---------------|
-| ADR-01 | **Clean Architecture** nos três apps (domain → application → infrastructure → presentation) | Desacopla regra de negócio de Kivy/FastAPI/Flutter; permite testes e troca de banco. |
+| ADR-01 | **Clean Architecture** nos três apps (domain → application → infrastructure → presentation) | Desacopla regra de negócio de PySide6/FastAPI/Flutter; permite testes e troca de banco. Comprovado na migração Kivy→PySide6, feita sem alterar nenhum teste. |
 | ADR-02 | API é o **único** ponto de escrita no Banco Central | Mobile e Desktop nunca acessam o banco nuvem direto. Segurança e versionamento de schema. |
 | ADR-03 | Desktop lê o ERP **direto** (read-only), não via API | A API não tem acesso aos bancos on-premise dos clientes; o Desktop já roda na rede do cliente. |
 | ADR-04 | **PostgreSQL** no banco central, com PostGIS para geo | Consultas espaciais (proximidade, bounding box do mapa), índices GiST. |
@@ -76,6 +82,30 @@ há escrita do sistema no ERP do cliente — reduz risco e responsabilidade.
 | ADR-08 | Multi-tenant **lógico** (coluna `tenant`/origem) no banco central | Centenas de usuários; isola dados por banco-ERP + empresa sem múltiplos bancos físicos. |
 | ADR-09 | Reúso do mecanismo de **licença .key** e **cslogin.xml** existentes via *adapter* | Preserva compatibilidade; abstração `ILicenseValidator` permite futura validação online. |
 | ADR-10 | **JWT** com refresh token; escopos distintos (operador, gerente, motorista) | Autorização por perfil; motorista só vê a própria rota. |
+| ADR-11 | **PySide6 no Desktop**, substituindo Kivy/KivyMD (decidido ao fim da Fase 2) | Ver detalhamento em 2.1. |
+
+### 2.1 ADR-11 — PySide6 em vez de Kivy/KivyMD
+
+**Contexto.** A Fase 2 foi construída em Kivy/KivyMD e, com as telas rodando, o acabamento não
+correspondia ao de um produto comercial vendido junto ao ERP.
+
+**Decisão.** Migrar a camada de apresentação do Desktop para **PySide6** (Qt for Python).
+
+**Motivos.**
+
+1. **KivyMD 1.2 está descontinuado** — o próprio app emite no boot *"Version 1.2.0 is deprecated
+   and is no longer supported"*, e a versão sucessora não está publicada no PyPI.
+2. **Drag-and-drop e mapa da Fase 3.** O plano anterior era uma webview com Leaflet + SortableJS,
+   escolhida por contornar a fraqueza do Kivy em drag-and-drop. O Qt resolve os dois de forma
+   separada e melhor: `QListWidget` com `InternalMove` para reordenar cards, e `QWebEngineView` +
+   `QWebChannel` para o mapa, com comunicação Python↔JS bidirecional de verdade.
+3. **Aparência nativa** — o Kivy desenha os próprios widgets em OpenGL.
+4. **Licença** — PySide6 é LGPLv3 com linkagem dinâmica, compatível com distribuição de software
+   fechado (o PyQt6 exigiria GPL ou licença comercial).
+
+**Consequências.** O instalador cresce (~70 MB do PySide6; +~150 MB quando o QtWebEngine entrar na
+Fase 3). A migração custou apenas a camada `presentation/`: **os 59 testes passaram sem uma linha
+editada**, o que confirmou na prática o isolamento pregado pelo ADR-01.
 
 ---
 
@@ -91,7 +121,7 @@ há escrita do sistema no ERP do cliente — reduz risco e responsabilidade.
 | **GPS mobile drenando bateria / conexão instável** | Alto | Throttle adaptativo (parado vs movimento), buffer offline com reenvio, WebSocket com reconexão e fila local. |
 | **Múltiplos bancos ERP heterogêneos** (SQL Server e PostgreSQL) | Médio | Camada de repositório por dialeto via SQLAlchemy; queries parametrizadas; abstração `ErpDataSource`. |
 | **Concorrência (centenas simultâneos) na API** | Médio | FastAPI async, pool de conexões, WebSocket escalável (Redis pub/sub no roadmap), índices adequados. |
-| **Kivy não é nativo para mapas** | Médio | Mapa via `kivy_garden.mapview` (tiles OSM) ou WebView embutida com Leaflet; avaliar na Fase 5. |
+| **Mapa embutido no Desktop** | Baixo | `QWebEngineView` (Qt WebEngine) com Leaflet e `QWebChannel` para a ponte Python↔JS — resolvido pelo ADR-11. |
 
 ### 3.2 Negócio / Conformidade
 - **LGPD:** o PDF e telas ocultam dados sensíveis (documento, telefone do cliente conforme perfil). Histórico de GPS do motorista é dado pessoal — definir retenção e finalidade (monitoramento de jornada). Necessário consentimento/política.
@@ -102,7 +132,7 @@ há escrita do sistema no ERP do cliente — reduz risco e responsabilidade.
 1. Geocodificação confiável a partir de endereço fiscal sujo.
 2. Tempo real fim-a-fim (mobile → API → desktop) com reconexão.
 3. Integração de leitura multi-banco/multi-empresa no ERP.
-4. UX de drag&drop + recálculo de rota no Kivy.
+4. UX de drag&drop + recálculo de rota (`QListWidget` com `InternalMove`).
 
 ---
 
@@ -112,7 +142,7 @@ A stack obrigatória que você definiu está **aprovada e adequada**. Ajustes/ad
 
 | Camada | Obrigatório (mantido) | Adição recomendada | Motivo |
 |--------|----------------------|--------------------|--------|
-| Desktop | Python 3.13, Kivy/KivyMD, SQLAlchemy, pyodbc, psycopg, ReportLab | `kivy_garden.mapview`, `httpx`, `pydantic`, `structlog`, `pytest` | mapa, cliente HTTP async, validação, logs estruturados, testes |
+| Desktop | Python 3.13, PySide6 (Qt), SQLAlchemy, pyodbc, psycopg, ReportLab | `PySide6-Addons` (QtWebEngine, Fase 3), `httpx`, `pydantic`, `structlog`, `pytest` | UI nativa, mapa, cliente HTTP async, validação, logs estruturados, testes |
 | API | FastAPI, SQLAlchemy, Alembic, JWT, WebSocket, Swagger/OpenAPI | `pydantic-settings`, `python-jose`/`pyjwt`, `passlib`, `structlog`, `PostGIS`, `pytest`+`httpx` | config, auth, geo, testes |
 | Mobile | Flutter/Dart, flutter_map, geolocator, websocket, dio, provider/riverpod | `freezed`+`json_serializable`, `flutter_secure_storage`, `background_location` | DTOs imutáveis, token seguro, GPS em background |
 | Infra | PostgreSQL nuvem | Docker, OSRM container, Nominatim (Fase 3), Redis (Fase 6 escala WS), Nginx/traefik | deploy reproduzível, escala |
@@ -191,7 +221,7 @@ usuario_painel (operador/gerente)
 | num_pedido | varchar | NotaSaida.NumPedido |
 | nfe_tipo_serie | int | 12/18 → NFe |
 | nfe_chave_acesso | varchar null | status "Autorizada" se ≠ '' |
-| cep / endereco / numero_end | varchar | NotaSaidaAdicionaisNFe |
+| cep / endereco / numero_end | varchar | `Clientes` ou `ClientesEnderecosAdicionais` conforme `NotaSaida.CodEndereco` (ver 6.1.1) |
 | latitude / longitude | double | resultado geocode |
 | geo_accuracy | enum | `EXATO, CEP, MUNICIPIO, MANUAL, FALHOU` |
 | geo_provider | varchar | nominatim/manual |
@@ -222,10 +252,22 @@ Particionamento por tempo (`capturado_em`) no roadmap (volume alto). Índice `GI
 ### 6.1 ERP → Desktop (read-only)
 - SQLAlchemy com engine por banco (dialeto SQL Server via pyodbc / PostgreSQL via psycopg).
 - Queries por **banco + lista de empresas** selecionados.
-- Fluxo de montagem: `Cargas` (DataAbertura, PlacaTransportador) → `NotaSaida` (Situacao='F', CodCarga, CodEmpresa) → `NotaSaidaAdicionaisNFe` (CEP/Endereco/NumeroEnd) → `SerieNotaFiscal` (TipoSerie 12/18 → NFe; NFEChaveAcesso ≠ '' → Autorizada).
+- Fluxo de montagem: `Cargas` (DataAbertura, PlacaTransportador) → `NotaSaida` (Situacao='F', CodCarga, CodEmpresa) → **endereço de entrega por `NotaSaida.CodEndereco`** (ver 6.1.1) → `SerieNotaFiscal` (TipoSerie 12/18 → NFe; NFEChaveAcesso ≠ '' → Autorizada).
+
+#### 6.1.1 Endereço de entrega (revisado na Fase 0)
+O endereço **não** vem do endereço fiscal da NFe. A origem é `NotaSaida.CodEndereco`:
+
+| `CodEndereco` | Origem do endereço |
+|---|---|
+| `= 0` | `Clientes` — endereço principal do cliente |
+| `> 0` | `ClientesEnderecosAdicionais` — endereço adicional específico |
+
+`NotaSaidaAdicionaisNFe` (CEP/Endereco/NumeroEnd) permanece apenas como **último fallback**,
+quando o cadastro do cliente está incompleto. A implementação usa `LEFT JOIN` nas três tabelas
+com `COALESCE`/`NULLIF` por campo, em [desktop/src/app/infrastructure/erp/repository.py](../desktop/src/app/infrastructure/erp/repository.py).
 
 ### 6.2 Desktop → API (REST/HTTPS)
-- Autenticação: login local (cslogin.xml + ERP Usuarios: `InativoSN=false`, empresa em `EmpresasAutorizado` formato `,2,4,8,`) → troca por **JWT** da API.
+- Autenticação: login local (cslogin.xml + ERP Usuarios: `InativosN=0`, empresa em `EmpresasAutorizado` formato `,2,4,8,`) → troca por **JWT** da API.
 - `POST /rotas` (GERAR ROTA): envia snapshot completo da rota + entregas + sequência + geometria.
 - `GET /rotas/{id}/tempo-real` e **WebSocket** `/ws/painel` para posição/status ao vivo.
 
@@ -262,7 +304,7 @@ Roteirizacao/
 │  ├─ alembic/                # migrações
 │  └─ tests/
 │
-├─ desktop/                   # Kivy/KivyMD — Clean Architecture
+├─ desktop/                   # PySide6 — Clean Architecture
 │  ├─ src/app/
 │  │  ├─ domain/
 │  │  ├─ application/         # casos de uso (montar rota, otimizar, gerar PDF)
@@ -270,7 +312,7 @@ Roteirizacao/
 │  │  │  ├─ erp/
 │  │  │  ├─ licensing/        # adapter do .key existente + ILicenseValidator
 │  │  │  └─ auth/             # adapter cslogin.xml existente
-│  │  ├─ presentation/        # telas Kivy (login, painel, mapa, cards)
+│  │  ├─ presentation/        # janela, trilha de etapas e pages/ (PySide6)
 │  │  └─ core/
 │  └─ tests/
 │
@@ -291,7 +333,7 @@ Roteirizacao/
 | **0 — Fundação** | Esqueleto dos 3 projetos, CI, infra docker | estrutura Clean Arch, lint/format/test, docker-compose (PG+PostGIS, OSRM) | — |
 | **1 — API base** | API + banco central + auth | migrações Alembic, JWT, CRUD rota/entrega, Swagger, logs, testes | Fase 0 |
 | **2 — Desktop: licença + login** | Boot do Desktop | **adapter do .key existente**, `ILicenseValidator`, **cslogin.xml**, login multi-banco/multi-empresa, validação `Usuarios` | arquivos legados fornecidos |
-| **3 — Desktop: montagem de rota** | Cards de entrega | leitura ERP (Cargas→NotaSaida→Adicionais), filtros (data/placa), cards, status NFe | Fase 2 |
+| **3 — Desktop: montagem de rota** | Cards de entrega | leitura ERP (Cargas→NotaSaida→endereço por `CodEndereco`), filtros (data/placa), cards agrupados por endereço, status NFe — ver §8.1 | Fase 2 |
 | **4 — Geo + otimização** | Rota otimizada | geocode + cache, OSRM trip, ordenação automática, drag&drop, recálculo | Fase 3 |
 | **5 — PDF + GERAR ROTA** | Rota persistida | ReportLab (layout corporativo, QR, máscara LGPD), `POST /rotas`, status ROTA_GERADA | Fases 1,4 |
 | **6 — Mobile** | App motorista | login, recebimento de rota, mapa, status de entrega, push GPS + WS | Fase 1 |
@@ -300,6 +342,158 @@ Roteirizacao/
 | **9 — i18n + validação online** | Comercial | i18n ativada, licença online via abstração, hardening | — |
 
 Estimativa de ordem de grandeza (1 dev full-stack sênior): **Fases 0–5 ≈ núcleo desktop+API; 6–7 ≈ mobile+tempo real; 8–9 ≈ produção/comercial.** Cronograma detalhado em dias/sprints será fechado após definição de equipe — ver §10.
+
+### 8.1 Regras do card de entrega (Fase 3 — decididas)
+
+**Um endereço = um card = uma parada.** Notas diferentes no mesmo endereço são agrupadas num
+único card, que exibe a **quantidade de entregas**, qualquer que seja ela. O peso bruto do card é
+a soma das notas agrupadas. A amostra do ERP confirmou que isso é comum: o mesmo cliente aparece
+com 2 notas na mesma carga e no mesmo endereço.
+
+> ⚠️ **Pré-requisito:** o agrupamento é feito por endereço **normalizado**, não pelo texto cru.
+> A base real tem a mesma localidade escrita de formas diferentes (`MARE` e `MARÉ`, `NOVA IGUAÇU`
+> acentuado ao lado de `SAO GONCALO` sem acento), e `NumeroEnd` vem como `SN`, `S/N`, `00325`.
+> Sem normalizar, o mesmo endereço vira dois cards. A **mesma** chave normalizada deve ser usada
+> como hash do `geocode_cache` (§ADR-05), senão o cache duplica entradas e estoura o rate limit
+> do Nominatim.
+
+### 8.3 Qualidade de endereço e geocodificação (medido na base real)
+
+Levantamento sobre os **46.751 endereços** de `Clientes` + `ClientesEnderecosAdicionais` do
+PEDREIRA, feito antes de projetar a Fase 3.
+
+#### Normalização — contribuição de cada regra
+
+As 32.539 chaves distintas caem para 30.508 aplicando todas as regras: **6,2% de colapso**.
+Contribuição isolada de cada uma:
+
+| Regra | Chaves colapsadas |
+|---|---|
+| Expandir abreviação do logradouro (`R`→`RUA`, `AV`→`AVENIDA`, `EST`→`ESTRADA`, `ROD`→`RODOVIA`, `TV`→`TRAVESSA`, `PC`→`PRACA`) | **803** |
+| Remover acentos | **579** |
+| Número: `S/N`/`SN`/`S/Nº`/vazio/`0` → `SN`; remover zeros à esquerda | 287 |
+| Remover pontuação | 221 |
+| Colapsar espaços repetidos | 118 |
+| Maiúsculas | 15 |
+
+Adotar as seis: juntas são uma função pura, e a expansão de abreviação — não o acento — é a que
+mais rende. A variação de acentuação existe mas é cauda longa: `TRES RIOS` aparece 2.938 vezes
+contra 6 de `três rios`; `PETRÓPOLIS` acentuado, **1 vez** contra 1.169 de `PETROPOLIS`.
+
+> **Duas chaves, dois usos.** A chave normalizada serve para **agrupar cards e indexar o
+> `geocode_cache`** — precisa ser agressiva. O texto enviado ao Nominatim deve ser limpo mas
+> **natural**: expandir a abreviação ajuda a busca, remover acento não.
+
+#### O risco dominante não é a grafia
+
+| Medida | Resultado |
+|---|---|
+| CEP com 8 dígitos válidos | 91,7% |
+| **Sem número utilizável** (`S/N`, vazio, `0`) | **21,7%** |
+| — desses, com CEP válido (cai no plano B) | 82,1% |
+| — **sem número e sem CEP** (só nível município) | 3,9% do total |
+| **CEP terminado em `000`** (geral do município) | **34,4%** |
+
+Um em cada cinco endereços não tem número, e um terço dos CEPs é genérico — geocodifica no centro
+do município, não na rua.
+
+#### O que o Nominatim realmente entrega (medido)
+
+Testado com 12 endereços da base, respeitando o limite de 1 req/s:
+
+| Estratégia | Achou | Precisão |
+|---|---|---|
+| Nominatim por endereço completo | **7 de 12 (58%)** | 6 `road`, 1 `shop` — **nenhum no número da casa** |
+| Nominatim por CEP | 6 de 12 (50%) | centro de município |
+| BrasilAPI por CEP | 0 de 12 | falhou em todas |
+
+**A causa não é o servidor:** o OpenStreetMap brasileiro não tem numeração predial na maior parte
+das ruas. Instância própria de Nominatim não resolveria — o dado não existe na fonte. Por isso
+`RUA` foi acrescentado ao enum `geo_accuracy` (migração `0002`): nível de rua é o caso dominante e
+não tinha como ser registrado com honestidade.
+
+#### Decisões
+
+1. **Precisão visível, bloqueio calibrado.** Cada parada carrega sua `geo_accuracy`. Uma versão
+   anterior desta seção exigia ajuste do pino para toda parada imprecisa, com base na estimativa
+   de 22%. Com ~100% em nível de rua aquilo inviabilizaria o app, então **só `MUNICIPIO`, `FALHOU`
+   e a ausência de coordenada travam a rota**; `RUA` e `CEP` entram com aviso. O ajuste manual vira
+   `MANUAL`, é gravado no cache e **nunca é sobrescrito** por consulta automática posterior.
+2. **A tolerância de geofence varia com a precisão do ponto.** Um valor único quebraria: com os
+   100 m padrão, um ponto em nível de rua nunca permitiria ao motorista marcar a entrega. A `rota`
+   levará a tolerância **por entrega**, derivada da `geo_accuracy` — ponto ajustado à mão volta a
+   valer a tolerância estrita.
+   > **Pendente (2026-09-14):** ainda não implementado. `geofence_tolerancia_m` existe na
+   > configuração do desktop ([core/config.py](../desktop/src/app/core/config.py)) mas não viaja
+   > no payload de `POST /rotas` nem existe coluna correspondente em `entrega` — hoje nenhuma
+   > tolerância chega ao mobile. Fica para a Fase 6 (mobile), que é quem primeiro precisa do
+   > valor para decidir se libera o botão de confirmar entrega.
+3. **Onde executa o geocode** (resolve a pendência nº 2 do §10): **o desktop dispara, a API executa
+   e persiste**. O cache ser central é o que faz o ajuste de um operador valer para todas as
+   estações — sem isso, com o ajuste manual virando rotina, cada estação refaria o trabalho.
+4. **A estação se autentica na API por chave de aplicação** (`APP_API_KEY`), não por usuário. A
+   pessoa continua sendo validada no ERP do cliente, que a API não alcança; a chave autentica a
+   **instalação**. Sem chave configurada, o endpoint recusa tudo em vez de aceitar tudo.
+
+Isso substitui o parâmetro único de `GEOFENCE_TOLERANCIA_M` como *valor final*: ele continua sendo
+a tolerância base para pontos exatos, e as demais precisões derivam dela.
+
+#### Limites para a comercialização
+
+Nenhum bloqueia o desenvolvimento, mas os três precisam de solução antes de vender:
+
+- a **política do Nominatim** proíbe uso pesado — em escala, exige instância própria ou serviço
+  pago (que, no Brasil, também resolveria a falta de numeração predial);
+- os **tiles do OpenStreetMap** consumidos pelo Leaflet têm política equivalente;
+- o **OSRM** exige servidor próprio; a otimização automática de sequência segue adiada.
+
+---
+
+### 8.2 Excesso de peso (Fase 2 — implementado)
+
+`Transportadores.CapacidadeKG` é **carga útil**, não peso bruto total. Confirmado contra o ERP: a
+placa KZQ0237 tem `Tara = 14.500` e `CapacidadeKG = 32.000`, o que resulta em 46,5 t de PBT — o
+padrão de uma carreta brasileira. A regra é portanto direta:
+
+```
+peso bruto da carga > CapacidadeKG  →  excesso
+```
+
+**A tara não entra no cálculo.** Somá-la faria uma carga de 30 t, que cabe nos 32 t permitidos,
+disparar alerta indevido. Ela é exibida apenas como informação (PBT resultante).
+
+Comportamento: linha destacada em vermelho, coluna *Capacidade* mostrando `excede 7.780 kg` ou
+`folga 12.220 kg`, e **diálogo de confirmação ao avançar** — o excesso não bloqueia, mas exige
+ciência explícita do operador.
+
+> **O cadastro é raro:** de 7.239 transportadores do PEDREIRA, apenas **350 (4,8%)** têm tara e
+> capacidade preenchidas. Não conseguir avaliar é o caso comum, sinalizado com aviso discreto
+> (`capacidade não cadastrada`) em vez de silêncio. **Não há piso de sanidade**: existe placa com
+> `CapacidadeKG = 100` e outra com `420.000`; descartar valores implausíveis em silêncio esconderia
+> cadastro ruim, e o alerta pressiona a correção no ERP.
+
+A regra vive em [application/capacidade.py](../desktop/src/app/application/capacidade.py), isolada
+de Qt e de banco, para a **Fase 3 reaproveitá-la** no somatório dinâmico das notas selecionadas.
+
+---
+
+**A carga vai inteira.** Não há seleção manual de paradas: a composição da carga é
+responsabilidade do ERP, e a roteirização não a altera. O que determina se uma parada entra na
+rota é exclusivamente o status da NFe.
+
+**Rota parcial é permitida.** Quando parte das paradas está bloqueada, a rota é gerada **com as
+liberadas**, avisando quantas ficaram de fora. Travar a rota inteira por uma nota que demora a
+autorizar pararia a operação do dia. A rota só não sai quando **nenhuma** parada está liberada.
+
+**Status da NFe é indicador visual, não filtro.** A nota pendente **aparece** na lista — filtrar
+esvaziaria a tela, já que na amostra real 18 de 20 notas estavam pendentes. Mas:
+
+* Só entra na rota quando estiver **Autorizada** (`NFeChaveAcesso` ≠ '').
+* Card com notas de status misto fica **bloqueado por inteiro** enquanto houver qualquer nota
+  pendente — a parada é indivisível, para o motorista não chegar com entrega incompleta.
+* **Refresh em dois níveis:** um botão global que relê cargas e notas do ERP, e um refresh
+  individual no card, para reconferir uma nota que acabou de ser autorizada sem recarregar a tela
+  inteira.
 
 ---
 

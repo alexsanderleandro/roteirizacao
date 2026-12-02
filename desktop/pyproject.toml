@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "roteirizacao-desktop"
 version = "0.1.0"
-description = "Desktop de roteirizacao (Kivy/KivyMD) — le o ERP, monta/otimiza rotas, PDF e painel"
+description = "Desktop de roteirizacao (PySide6) — le o ERP, monta/otimiza rotas, PDF e painel"
 requires-python = ">=3.13"
 dependencies = [
-    "kivy>=2.3",
-    "kivymd>=1.2",
+    # UI nativa. QtWebEngine (PySide6-Addons) entra na Fase 3, para o mapa Leaflet.
+    "pyside6>=6.8",
     "sqlalchemy>=2.0",
     "pyodbc>=5.1",
     "psycopg[binary]>=3.1",

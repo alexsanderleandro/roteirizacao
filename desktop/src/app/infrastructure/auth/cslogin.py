@@ -44,10 +44,14 @@ class ConnectionEntry:
 
 
 def get_cslogin_path(provided: str | None = None) -> str | None:
-    """Retorna o path do cslogin.xml ou None se nao encontrado."""
-    if provided and os.path.exists(provided):
-        return provided
-    for p in DEFAULT_PATHS:
+    """Retorna o path do cslogin.xml ou None se nao encontrado.
+
+    O caminho fornecido (CSLOGIN_XML_PATH) tem prioridade, mas se nao existir
+    ainda tentamos os caminhos padrao — o default do .env e ``./cslogin.xml``,
+    que raramente existe na instalacao real (o arquivo fica em C:\\ceosoftware).
+    """
+    candidates = ([provided] if provided else []) + DEFAULT_PATHS
+    for p in candidates:
         if p and os.path.exists(p):
             return p
     return None
@@ -60,7 +64,8 @@ def read_cslogin(path: str | None = None) -> list[dict[str, str]]:
         return []
     try:
         root = ET.parse(p).getroot()
-    except ET.ParseError:
+    except (ET.ParseError, OSError):
+        # XML corrompido ou ilegivel (permissao/arquivo em uso): trata como ausente.
         return []
 
     out: list[dict[str, str]] = []
@@ -132,6 +137,47 @@ def save_default_connection(
         "nomeempresa": nomeempresa,
     }
     return _save_json(pref_path, data)
+
+
+#: Quantas bases ficam no topo da tela de selecao.
+MAX_RECENTES = 5
+
+
+def load_recent_connections(pref_path: str = DEFAULT_PREF_PATH) -> list[dict[str, str]]:
+    """Bases usadas recentemente, da mais recente para a mais antiga.
+
+    O cslogin.xml de campo tem ~180 conexoes; sem este atalho o operador precisa
+    caçar a base dele na lista toda todo dia.
+    """
+    val = _load_json(pref_path).get("recent_connections")
+    if not isinstance(val, list):
+        return []
+    recentes: list[dict[str, str]] = []
+    for item in val:
+        if isinstance(item, dict) and item.get("srv") and item.get("db"):
+            recentes.append({"srv": str(item["srv"]), "db": str(item["db"])})
+    return recentes[:MAX_RECENTES]
+
+
+def push_recent_connection(
+    srv: str, db: str, pref_path: str = DEFAULT_PREF_PATH
+) -> list[dict[str, str]]:
+    """Move (srv, db) para o topo dos recentes e devolve a lista resultante.
+
+    Acrescenta a chave ``recent_connections`` ao mesmo login.json ja usado pelas
+    outras preferencias — instalacao antiga continua valida, so nao tem a chave.
+    """
+    if not srv or not db:
+        return load_recent_connections(pref_path)
+
+    atual = load_recent_connections(pref_path)
+    restantes = [c for c in atual if not (c["srv"] == srv and c["db"] == db)]
+    nova = [{"srv": srv, "db": db}, *restantes][:MAX_RECENTES]
+
+    data = _load_json(pref_path)
+    data["recent_connections"] = nova
+    _save_json(pref_path, data)
+    return nova
 
 
 def load_last_login(pref_path: str = DEFAULT_PREF_PATH) -> dict[str, str] | None:

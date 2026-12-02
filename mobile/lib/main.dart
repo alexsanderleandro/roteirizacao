@@ -7,7 +7,7 @@ void main() {
   runApp(const ProviderScope(child: RoteirizacaoApp()));
 }
 
-/// App do motorista — Fase 0: shell mínimo. Telas reais entram na Fase 6.
+/// App do motorista — ainda o shell mínimo. As telas reais entram na Etapa 4.
 class RoteirizacaoApp extends StatelessWidget {
   const RoteirizacaoApp({super.key});
 
@@ -28,7 +28,7 @@ class _HomePlaceholder extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Roteirização')),
-      body: Center(
+      body: const Center(
         child: Text('App do motorista\nAPI: ${AppConfig.apiBaseUrl}',
             textAlign: TextAlign.center),
       ),

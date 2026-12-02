@@ -6,20 +6,29 @@ entregas, websocket) entram na Fase 1.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+import structlog
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 
 from app import __version__
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
-from app.presentation import auth, entregas, health, rotas
+from app.presentation import auth, entregas, geocode, health, rotas, tenants
 
 settings = get_settings()
 configure_logging(settings.log_level)
 log = get_logger(__name__)
+
+#: Cabecalho correlacionando um erro no desktop/mobile com a entrada de log
+#: correspondente na API — sem isso, um chamado de suporte so tem "deu erro" e
+#: um horario aproximado para caçar no log.
+CABECALHO_REQUEST_ID = "X-Request-Id"
 
 
 @asynccontextmanager
@@ -45,10 +54,63 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def request_id_middleware(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """Gera (ou repassa) um id por requisicao e o amarra a todo log emitido nela."""
+        request_id = request.headers.get(CABECALHO_REQUEST_ID) or uuid.uuid4().hex
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(request_id=request_id)
+        response = await call_next(request)
+        response.headers[CABECALHO_REQUEST_ID] = request_id
+        return response
+
+    @app.exception_handler(IntegrityError)
+    async def integrity_error_handler(_request: Request, exc: IntegrityError) -> JSONResponse:
+        """Violacao de constraint (unicidade, FK) sem tratamento especifico no router.
+
+        Cai aqui, por exemplo, quando duas requisicoes concorrentes escapam da
+        janela de retry que ``repositories.py`` ja cobre para tenant/rota — raro,
+        mas precisa de resposta limpa, nao um 500 com stack trace do driver.
+        """
+        request_id = structlog.contextvars.get_contextvars().get("request_id", "")
+        log.error("api.integrity_error", erro=str(exc.orig or exc))
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "Conflito de dados — o registro pode ja existir.",
+                "request_id": request_id,
+            },
+            # ServerErrorMiddleware/ExceptionMiddleware ficam por fora do
+            # middleware de request-id (main.py so consegue por o cabecalho numa
+            # resposta que retorna normalmente) — repetido aqui para o cabecalho
+            # existir tambem quando a rota estoura excecao.
+            headers={CABECALHO_REQUEST_ID: request_id},
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
+        """Rede de seguranca: qualquer excecao que nenhum router previu.
+
+        ``HTTPException`` (404, 401, 403, 422 de validacao) tem handler proprio
+        mais especifico e nao passa por aqui — isto so pega o inesperado, para
+        nunca vazar stack trace nem mensagem de driver para quem chamou.
+        """
+        request_id = structlog.contextvars.get_contextvars().get("request_id", "")
+        log.error("api.erro_nao_tratado", erro=str(exc), tipo=type(exc).__name__, exc_info=True)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": f"Erro interno. Codigo: {request_id}", "request_id": request_id},
+            headers={CABECALHO_REQUEST_ID: request_id},
+        )
+
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(rotas.router)
     app.include_router(entregas.router)
+    app.include_router(geocode.router)
+    app.include_router(tenants.router)
 
     return app
 
