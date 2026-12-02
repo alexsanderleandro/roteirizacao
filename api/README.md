@@ -18,11 +18,9 @@ tests/
 ## Rodar local
 
 ```bash
-python -m venv .venv
-.venv\Scripts\Activate.ps1          # Windows
-pip install -e ".[dev]"
+uv sync                             # Python 3.13 + dependências do uv.lock
 copy .env.example .env              # preencha as connection strings do Neon
-uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload
 ```
 
 - Liveness: <http://127.0.0.1:8000/health>
@@ -32,15 +30,36 @@ uvicorn app.main:app --reload
 ## Qualidade
 
 ```bash
-ruff check . && ruff format --check .
-mypy
-pytest
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+uv run pytest --cov
 ```
 
-## Alembic — baseline (stamp)
+## Licenciados e chaves de estação
 
-O schema já está aplicado no Neon (via `infra/sql/001_schema.sql`). Para o Alembic
-reconhecer o banco como **já migrado sem recriar nada**, faça o *stamp* da baseline:
+Cada instalação do desktop se autentica com uma chave própria, ligada a um **licenciado**
+(quem tem a licença). O token só enxerga os tenants desse licenciado. Administração:
+
+```bash
+uv run python -m app.cli --help
+```
+
+Detalhes e passo a passo em [docs/DEPLOY.md](../docs/DEPLOY.md#3-chaves-de-estação-cli).
+
+## Imagem e deploy
+
+`Dockerfile` (multi-stage com uv, usuário não-root) e o [render.yaml](../render.yaml) na
+raiz. Roteiro completo em [docs/DEPLOY.md](../docs/DEPLOY.md).
+
+## Alembic
+
+Banco **novo** (local, CI, outro projeto Neon): `uv run alembic upgrade head` cria tudo.
+Em produção as migrações rodam pelo workflow **Migrar banco (Neon)** do GitHub Actions.
+
+### Histórico — baseline (stamp)
+
+O Neon atual recebeu o schema à mão (via `infra/sql/001_schema.sql`) e foi alinhado ao
+Alembic por *stamp* da baseline:
 
 ```bash
 # .env preenchido com MIGRATION_DATABASE_URL (endpoint DIRECT, sem -pooler)
@@ -60,8 +79,9 @@ Se estiver na raiz do repositorio, use a venv da API e o `alembic.ini` da raiz:
 > As migrações seguintes (**0002+**) são incrementais de verdade: rode
 > `alembic upgrade head` normalmente para aplicá-las contra o Neon.
 
-A partir da **Fase 1**, os models ORM entram em `infrastructure/db/models.py` e as
-mudanças de schema passam a ser geradas por `alembic revision --autogenerate`.
+Mudanças de schema: altere `infrastructure/db/models.py` e gere a migração com
+`uv run alembic revision --autogenerate -m "..."` — **revise o arquivo gerado** antes de
+commitar.
 
 ## Migrações aplicadas
 
@@ -71,3 +91,4 @@ mudanças de schema passam a ser geradas por `alembic revision --autogenerate`.
 | 0002 | `geo_accuracy` ganha o valor `RUA` (faltava no enum original) |
 | 0003 | `rota.criado_por_nome` e `rota.estacao` — rastreabilidade sem FK para `usuario_painel` |
 | 0004 | `rota.idempotency_key` — reenviar `POST /rotas` após timeout não duplica a rota |
+| 0005 | `licenciado` + `estacao_chave`; `tenant_origem.licenciado_id` (escopo por cliente do produto) |

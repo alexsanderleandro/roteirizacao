@@ -10,15 +10,18 @@ copy .env.example .env          # edite a senha
 docker compose up -d db
 ```
 
-O `sql/001_schema.sql` é aplicado automaticamente na **primeira** subida do volume
-(via `docker-entrypoint-initdb.d`). Para reaplicar do zero:
+O banco sobe vazio; as tabelas vêm das migrações do Alembic, as mesmas aplicadas
+em produção (uma fonte só de schema):
 
 ```bash
-docker compose down -v          # apaga o volume db_data
-docker compose up -d db
+cd ../api
+# no api/.env: DATABASE_URL e MIGRATION_DATABASE_URL apontando para o banco local
+uv run alembic upgrade head
 ```
 
 Connection string local (API): `postgresql+psycopg://roteirizacao_app:SENHA@localhost:5432/roteirizacao`
+
+Para recomeçar do zero: `docker compose down -v` (apaga o volume) e repita os passos.
 
 ## OSRM (Fase 4 — opcional)
 

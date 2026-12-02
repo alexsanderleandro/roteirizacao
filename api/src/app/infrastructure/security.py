@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
+import secrets
 from typing import Any
 
 import bcrypt
@@ -36,6 +38,36 @@ def verificar_senha(senha: str, senha_hash: str) -> bool:
         return bcrypt.checkpw(_truncar(senha), senha_hash.encode("utf-8"))
     except ValueError:
         return False
+
+
+# --------------------------------------------------------------------------- #
+# Chave de estacao (migracao 0005)
+# --------------------------------------------------------------------------- #
+
+#: Marca as chaves geradas por este sistema (facilita achar uma vazada num log).
+PREFIXO_CHAVE = "rtz_"
+#: Quantos caracteres do inicio identificam a chave numa listagem.
+TAMANHO_PREFIXO = 12
+
+
+def gerar_chave_estacao() -> str:
+    """Chave nova: 256 bits aleatorios. Mostrada uma vez; o banco guarda so o hash."""
+    return PREFIXO_CHAVE + secrets.token_urlsafe(32)
+
+
+def hash_chave(chave: str) -> str:
+    """SHA-256 em hex. Sem sal nem hash lento: a chave ja tem 256 bits de entropia,
+    nao ha dicionario para atacar — diferente de uma senha escolhida por gente."""
+    return hashlib.sha256(chave.encode("utf-8")).hexdigest()
+
+
+def prefixo_da_chave(chave: str) -> str:
+    return chave[:TAMANHO_PREFIXO]
+
+
+# --------------------------------------------------------------------------- #
+# JWT
+# --------------------------------------------------------------------------- #
 
 
 def _criar_token(subject: str, token_type: str, expira: datetime.timedelta, **extra: Any) -> str:

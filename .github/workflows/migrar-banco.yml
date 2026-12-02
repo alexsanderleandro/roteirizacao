@@ -1,0 +1,45 @@
+name: Migrar banco (Neon)
+
+# Manual de proposito: migracao no banco de producao e decisao de gente, nao
+# efeito colateral de um deploy. Rode depois de o PR com a migracao entrar na main.
+on:
+  workflow_dispatch:
+    inputs:
+      alvo:
+        description: "Revisao alvo do Alembic (head = a mais recente)"
+        default: head
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  migrar:
+    runs-on: ubuntu-latest
+    # Em Settings > Environments > producao da para exigir aprovacao antes de rodar.
+    environment: producao
+    defaults:
+      run:
+        working-directory: api
+    env:
+      MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+      DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.4"
+      - run: uv sync --frozen --no-dev
+      - name: Segredo JWT descartavel
+        # A migracao nao emite token, mas o Settings exige JWT_SECRET forte fora de dev.
+        run: echo "JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
+      - name: Revisao atual
+        run: uv run --no-sync alembic current
+      - name: Aplicar
+        # Por variavel, nao interpolado no script: o campo do formulario nao
+        # pode virar comando de shell.
+        env:
+          ALVO: ${{ inputs.alvo }}
+        run: uv run --no-sync alembic upgrade "$ALVO"
+      - name: Revisao depois
+        run: uv run --no-sync alembic current

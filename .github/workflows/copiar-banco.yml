@@ -1,0 +1,65 @@
+name: Copiar banco (Neon -> Neon)
+
+# Uso unico: leva o banco do projeto Neon antigo (Sao Paulo) para o novo
+# (us-east-1, ao lado do Render). Passo a passo em docs/DEPLOY.md, secao 0.
+#
+# So LE a origem. O destino precisa estar vazio: o job recusa copiar por cima
+# de um banco que ja tenha tabelas.
+on:
+  workflow_dispatch:
+    inputs:
+      versao_pg:
+        description: "Versao major do Postgres dos dois projetos (veja no console do Neon)"
+        default: "17"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  copiar:
+    runs-on: ubuntu-latest
+    environment: producao
+    env:
+      ORIGEM: ${{ secrets.NEON_ORIGEM_URL }}
+      DESTINO: ${{ secrets.NEON_DESTINO_URL }}
+      VERSAO: ${{ inputs.versao_pg }}
+    steps:
+      - name: Cliente PostgreSQL da mesma versao do servidor
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "postgresql-client-$VERSAO"
+          echo "/usr/lib/postgresql/$VERSAO/bin" >> "$GITHUB_PATH"
+
+      - name: Destino tem que estar vazio
+        run: |
+          n=$(psql "$DESTINO" -tAc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")
+          if [ "$n" != "0" ]; then
+            echo "O destino ja tem $n tabela(s) em public. Abortado para nao misturar dados."
+            exit 1
+          fi
+
+      - name: Copiar (schema + dados)
+        # --no-owner/--no-acl: os roles do Neon novo tem outro nome.
+        # --no-comments: COMMENT ON EXTENSION exige ser dono da extensao.
+        run: |
+          pg_dump "$ORIGEM" --format=custom --no-owner --no-acl --no-comments --file=/tmp/banco.dump
+          pg_restore --no-owner --no-acl --no-comments --exit-on-error --dbname="$DESTINO" /tmp/banco.dump
+          rm -f /tmp/banco.dump
+
+      - name: Conferir contagens e revisao do Alembic
+        run: |
+          falhou=0
+          for t in tenant_origem motorista rota entrega entrega_status_hist geocode_cache alembic_version; do
+            a=$(psql "$ORIGEM" -tAc "SELECT count(*) FROM $t")
+            b=$(psql "$DESTINO" -tAc "SELECT count(*) FROM $t")
+            echo "$t: origem=$a destino=$b"
+            [ "$a" = "$b" ] || falhou=1
+          done
+          echo "Revisao no destino: $(psql "$DESTINO" -tAc 'SELECT version_num FROM alembic_version')"
+          exit $falhou

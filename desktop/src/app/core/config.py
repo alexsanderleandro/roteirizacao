@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     #: arquivo pelo dialogo — isto so preenche o ponto de partida.
     pdf_output_dir: str = Field("~/Documents/Roteirizacao", alias="PDF_OUTPUT_DIR")
 
+    #: Projeto do Sentry (plano gratuito). Vazio = nada e enviado.
+    sentry_dsn: str = Field("", alias="SENTRY_DSN")
+    #: Separa no Sentry o que vem de campo do que vem de teste interno.
+    sentry_ambiente: str = Field("producao", alias="SENTRY_AMBIENTE")
+
     # Conexao com o SQL Server do ERP. Encrypt=no/TrustServerCertificate=yes e o
     # padrao das instalacoes CEOSoftware na LAN do cliente (decisao registrada na
     # auditoria da Fase 0); quem tiver certificado no servidor liga aqui.
@@ -77,4 +82,4 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings(_env_file=arquivos_env())
+    return Settings(_env_file=arquivos_env())  # type: ignore[call-arg]

@@ -23,7 +23,9 @@ class Settings(BaseSettings):
 
     # Banco central
     database_url: str = Field(..., alias="DATABASE_URL")
-    migration_database_url: str = Field(..., alias="MIGRATION_DATABASE_URL")
+    #: Endpoint DIRECT do Neon, so para o Alembic. Opcional de proposito: o
+    #: servico web nao precisa (nem deve ter) a URL que roda DDL.
+    migration_database_url: str | None = Field(None, alias="MIGRATION_DATABASE_URL")
 
     @field_validator("database_url", "migration_database_url", mode="before")
     @classmethod
@@ -36,13 +38,8 @@ class Settings(BaseSettings):
     # Auth / JWT
     jwt_secret: str = Field("change-me", alias="JWT_SECRET")
 
-    #: Chave que cada instalacao do Desktop apresenta para obter um JWT de
-    #: estacao. Quem autentica a PESSOA continua sendo o ERP do cliente; esta
-    #: chave autentica a INSTALACAO perante a API.
-    #:
-    #: Vazia por padrao de proposito: sem chave configurada o endpoint recusa
-    #: tudo, em vez de aceitar tudo.
-    app_api_key: str = Field("", alias="APP_API_KEY")
+    # Chaves de estacao ficam no banco (tabela estacao_chave, uma por instalacao,
+    # cada uma de um licenciado) — gerenciadas pela CLI ``python -m app.cli``.
     jwt_algorithm: str = Field("HS256", alias="JWT_ALGORITHM")
     access_token_expire_minutes: int = Field(60, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
     refresh_token_expire_days: int = Field(30, alias="REFRESH_TOKEN_EXPIRE_DAYS")
@@ -59,6 +56,14 @@ class Settings(BaseSettings):
     #: "20/minute", "100/hour"). Folgado o bastante para varias estacoes de um
     #: mesmo cliente saindo pelo mesmo IP de NAT.
     rate_limit_auth: str = Field("20/minute", alias="RATE_LIMIT_AUTH")
+
+    #: Projeto do Sentry (plano gratuito). Vazio = nada e enviado.
+    sentry_dsn: str = Field("", alias="SENTRY_DSN")
+
+    #: Versao minima aceita de cada app (cabecalho X-App-Version). Abaixo dela a
+    #: API responde 426 pedindo atualizacao. Vazio = aceita qualquer versao.
+    versao_minima_desktop: str = Field("", alias="VERSAO_MINIMA_DESKTOP")
+    versao_minima_mobile: str = Field("", alias="VERSAO_MINIMA_MOBILE")
 
     # Servicos de geo
     osrm_base_url: str = Field("http://localhost:5000", alias="OSRM_BASE_URL")

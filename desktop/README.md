@@ -13,7 +13,7 @@ src/app/
 ├─ domain/           # entidades, enums, regras puras, cliente da API Central
 ├─ application/      # casos de uso + ports (ILicenseValidator, IAuthProvider, IErpDataSource)
 ├─ infrastructure/
-│  ├─ erp/           # leitura ERP (SQL Server/PostgreSQL)
+│  ├─ erp/           # leitura ERP (SQL Server)
 │  ├─ licensing/     # adapter do .key existente
 │  ├─ auth/          # cslogin.xml + verify_user no ERP (adaptado do CSCollectManager)
 │  └─ pdf/           # manifesto da rota (ReportLab)
@@ -36,12 +36,13 @@ src/app/
 ## Rodar
 
 ```bash
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
+uv sync                        # Python 3.13 + dependências do uv.lock
 copy .env.example .env
-python -m app.main
+uv run python -m app.main
 ```
+
+Numa instalação, a configuração fica em `%PROGRAMDATA%\CEOSoftware\Roteirizacao\.env`
+(o `.env` da pasta atual, se existir, tem prioridade — útil em desenvolvimento).
 
 > `pyodbc` exige um driver ODBC do SQL Server instalado (ex.: *ODBC Driver 17/18*).
 > Os testes de parser do `cslogin.xml` não dependem de driver nem de banco.
@@ -49,6 +50,7 @@ python -m app.main
 ## Qualidade
 
 ```bash
-ruff check . && ruff format --check .
-pytest
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+uv run pytest --cov
 ```

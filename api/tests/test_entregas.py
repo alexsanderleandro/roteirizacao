@@ -13,7 +13,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import get_settings
 from app.infrastructure.db import repositories as repo
 from app.main import app
 
@@ -22,7 +21,6 @@ CHAVE = "chave-de-teste-bem-longa-para-nao-colidir"
 
 @pytest.fixture
 def cliente(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(get_settings(), "app_api_key", CHAVE)
     return TestClient(app)
 
 
@@ -32,8 +30,16 @@ def token(cliente: TestClient) -> str:
     return r.json()["access_token"]
 
 
+#: Mesmo licenciado da chave de teste (conftest): a entrega e "da estacao".
+_DA_ESTACAO = SimpleNamespace(
+    motorista_id=None,
+    tenant=SimpleNamespace(licenciado_id=uuid.UUID("11111111-1111-4111-8111-111111111111")),
+)
+
+
 def _entrega_fake(**extra) -> SimpleNamespace:
     base = {
+        "rota": _DA_ESTACAO,
         "id": uuid.uuid4(),
         "rota_id": uuid.uuid4(),
         "sequencia": 1,
@@ -157,6 +163,23 @@ def test_motorista_nao_enxerga_entrega_de_outra_rota(
         f"/entregas/{entrega.id}/status",
         json={"status": "CONCLUIDA"},
         headers={"Authorization": f"Bearer {_token('MOTORISTA', str(uuid.uuid4()))}"},
+    )
+
+    assert r.status_code == 404
+    assert chamadas == []
+
+
+def test_painel_nao_enxerga_entrega_de_outro_licenciado(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outra = SimpleNamespace(motorista_id=None, tenant=SimpleNamespace(licenciado_id=uuid.uuid4()))
+    entrega = _entrega_fake(status="PENDENTE", rota=outra)
+    chamadas = _registrar_gravacao(monkeypatch, entrega)
+
+    r = cliente.patch(
+        f"/entregas/{entrega.id}/status",
+        json={"status": "CONCLUIDA"},
+        headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 404

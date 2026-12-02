@@ -13,7 +13,6 @@ CHAVE = "chave-de-teste-bem-longa-para-nao-colidir"
 
 @pytest.fixture
 def cliente(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(get_settings(), "app_api_key", CHAVE)
     return TestClient(app)
 
 

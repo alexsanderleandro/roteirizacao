@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from app import __version__
 from app.application.paradas import Parada
 from app.application.rota_final import RotaParaGravar
 
@@ -22,6 +23,10 @@ from app.application.rota_final import RotaParaGravar
 #: respeita esse limite. Do cache e instantaneo.
 TIMEOUT_GEOCODE_S = 180.0
 TIMEOUT_PADRAO_S = 30.0
+
+#: Toda chamada diz de qual versao vem: aparece no log/Sentry da API, que pode
+#: recusar (426) uma versao velha demais quando o contrato mudar.
+CABECALHO_VERSAO = {"X-App-Version": f"desktop/{__version__}"}
 
 
 class ApiError(RuntimeError):
@@ -172,7 +177,7 @@ class RoteirizacaoApiClient:
         *,
         _retentativa: bool = False,
     ):
-        cabecalhos = {}
+        cabecalhos = dict(CABECALHO_VERSAO)
         if autenticado:
             if self._token is None:
                 raise ApiError("Sessao com a API nao iniciada.")
@@ -192,8 +197,9 @@ class RoteirizacaoApiClient:
             ) from exc
         except httpx.TimeoutException as exc:
             raise ApiError(
-                "A API demorou demais para responder. Geocodificar muitos "
-                "enderecos novos leva tempo (1 por segundo)."
+                "A API demorou demais para responder. Ela pode estar iniciando "
+                "(leva cerca de 1 minuto depois de um tempo parada) ou geocodificando "
+                "muitos enderecos novos (1 por segundo). Tente de novo em instantes."
             ) from exc
 
         # Token expirado no meio do expediente (1h de validade — ver
@@ -225,13 +231,16 @@ def _para_coordenada(dados: dict) -> Coordenada:
 
 def _mensagem_de_erro(resposta: httpx.Response) -> str:
     if resposta.status_code in (401, 403):
-        return "A API recusou a chave desta instalacao (APP_API_KEY)."
-    if resposta.status_code == 503:
-        return "A API esta sem a chave de estacao configurada (APP_API_KEY no .env dela)."
+        return (
+            "A API recusou a chave desta instalacao (APP_API_KEY): ela pode ter sido "
+            "revogada ou digitada errada. Peca uma chave nova ao suporte."
+        )
     try:
         detalhe = resposta.json().get("detail")
     except ValueError:
         detalhe = None
+    if resposta.status_code == 426 and detalhe:
+        return str(detalhe)  # "Atualize para a X ou mais nova" — ja vem pronta da API
     return f"API respondeu {resposta.status_code}: {detalhe or resposta.text[:120]}"
 
 

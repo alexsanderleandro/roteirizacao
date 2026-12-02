@@ -1,0 +1,34 @@
+# Blueprint do Render (https://render.com/docs/blueprint-spec): cria o servico
+# da API a partir deste repositorio. Passo a passo em docs/DEPLOY.md.
+services:
+  - type: web
+    name: roteirizacao-api
+    runtime: docker
+    plan: free
+    # A mesma regiao do banco reduz a latencia de cada consulta; ver
+    # docs/DEPLOY.md, "Regiao".
+    region: virginia
+    dockerContext: ./api
+    dockerfilePath: ./api/Dockerfile
+    branch: main
+    autoDeploy: true
+    # So redeploya quando a API muda (desktop/mobile/docs nao disparam build).
+    buildFilter:
+      paths:
+        - api/**
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: prod
+      - key: LOG_LEVEL
+        value: INFO
+      # Segredos: "sync: false" faz o Render pedir o valor no painel na criacao.
+      - key: DATABASE_URL
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: NOMINATIM_USER_AGENT
+        sync: false
+      # Gerado pelo Render (base64 de 256 bits) — nunca sai do painel.
+      - key: JWT_SECRET
+        generateValue: true
