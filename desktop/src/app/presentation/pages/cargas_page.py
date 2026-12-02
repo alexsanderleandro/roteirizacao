@@ -1,7 +1,6 @@
 """Etapa 5 — cargas do transportador na data escolhida.
 
-Última etapa do assistente: termina com a carga selecionada. A montagem da rota
-em si é a Fase 3.
+Termina com a carga selecionada, que segue para a montagem da rota.
 
 O seletor de data mora aqui, mas a data é compartilhada com a etapa do
 transportador. Trocá-la pode esvaziar a lista, e nesse caso a página orienta a
@@ -10,7 +9,7 @@ voltar e escolher outro transportador.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QDate, QSortFilterProxyModel, Qt
+from PySide6.QtCore import QDate, QSortFilterProxyModel, Qt, QTimer
 from PySide6.QtWidgets import (
     QDateEdit,
     QHBoxLayout,
@@ -68,6 +67,11 @@ def _colunas(avaliar) -> list[Coluna]:
     ]
 
 
+#: Espera a digitacao da data parar antes de consultar: cada tecla num QDateEdit
+#: ja e uma data valida nova, e sem isso "15/10/2026" viraria varias consultas.
+_ESPERA_DIGITACAO_MS = 400
+
+
 class CargasPage(PaginaAssistente):
     """Emite ``avancou`` com a ``CargaRef`` escolhida."""
 
@@ -80,6 +84,12 @@ class CargasPage(PaginaAssistente):
         super().__init__("Cargas", texto_avancar="Montar rota", parent=parent)
         self._use_case = use_case
         self._state = state
+        # Numera as consultas: so a resposta da mais recente preenche a tabela.
+        self._consulta_atual = 0
+        self._espera_data = QTimer(self)
+        self._espera_data.setSingleShot(True)
+        self._espera_data.setInterval(_ESPERA_DIGITACAO_MS)
+        self._espera_data.timeout.connect(self._recarregar)
 
         seletor = QHBoxLayout()
         rotulo_data = QLabel("&Data de abertura:")
@@ -126,14 +136,29 @@ class CargasPage(PaginaAssistente):
 
     def _data_alterada(self, data: QDate) -> None:
         self._state.data = data.toPython()
-        self._recarregar()
+        self._espera_data.start()  # reinicia a cada tecla
 
     def _recarregar(self) -> None:
+        self._espera_data.stop()
+        self._consulta_atual += 1
+        consulta = self._consulta_atual
         self.executar(
             lambda: self._use_case.cargas_disponiveis(self._state),
-            self._preencher,
+            lambda cargas: self._preencher_se_atual(consulta, cargas),
             mensagem="Buscando cargas...",
+            ao_falhar=lambda exc: self._erro_se_atual(consulta, exc),
+            # Trocar a data com uma consulta em andamento tem que valer: a nova
+            # roda, e a resposta da antiga e descartada ao chegar.
+            exclusivo=False,
         )
+
+    def _preencher_se_atual(self, consulta: int, cargas: list[CargaRef]) -> None:
+        if consulta == self._consulta_atual:
+            self._preencher(cargas)
+
+    def _erro_se_atual(self, consulta: int, exc: Exception) -> None:
+        if consulta == self._consulta_atual:
+            self.erro(str(exc))
 
     def _preencher(self, cargas: list[CargaRef]) -> None:
         self._modelo.definir_itens(cargas)

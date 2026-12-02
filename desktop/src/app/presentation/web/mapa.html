@@ -49,6 +49,25 @@ function icone(parada, atual) {
   });
 }
 
+/**
+ * Tooltip montado com nós de texto, nunca com HTML interpolado: nome e endereço
+ * vêm do ERP, e um "<" num cadastro viraria marcação dentro de uma página que
+ * tem a ponte QWebChannel com o Python.
+ */
+function tooltipDa(p) {
+  const caixa = document.createElement('div');
+  const titulo = document.createElement('b');
+  titulo.textContent = `${p.ordem}. ${p.titulo ?? ''}`;
+  const precisao = document.createElement('i');
+  precisao.textContent = p.rotulo_precisao ?? '';
+  caixa.append(
+    titulo, document.createElement('br'),
+    p.endereco ?? '', document.createElement('br'),
+    precisao,
+  );
+  return caixa;
+}
+
 /** Redesenha todos os pinos. Chamado pelo Python. */
 function desenharParadas(json) {
   const paradas = JSON.parse(json);
@@ -64,7 +83,7 @@ function desenharParadas(json) {
       title: p.titulo,
     }).addTo(mapa);
 
-    m.bindTooltip(`<b>${p.ordem}. ${p.titulo}</b><br>${p.endereco}<br><i>${p.rotulo_precisao}</i>`);
+    m.bindTooltip(tooltipDa(p));
     m.on('dragend', ev => {
       const pos = ev.target.getLatLng();
       if (ponte) ponte.pino_arrastado(p.hash_endereco, pos.lat, pos.lng);

@@ -40,3 +40,6 @@ mobile/android/local.properties
 *.swp
 .DS_Store
 Thumbs.db
+
+# ===== Logs de conversa do assistente (nao sao documentacao do projeto) =====
+Done.md

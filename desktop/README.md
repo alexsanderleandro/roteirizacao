@@ -27,7 +27,7 @@ src/app/
 ## Autenticação (reuso CEOSoftware)
 
 `infrastructure/auth/` foi adaptado dos módulos legados `authentication.py` e
-`login.py` (mantidos na raiz do repo como referência):
+`login.py` (mantidos em [docs/legado/](../docs/legado/) como referência):
 
 - `cslogin.py` — lê `cslogin.xml` e persiste preferências (`login.json`).
 - `erp_connection.py` — conexão pyodbc + `verify_user` via `csspValidaSenha` + `Usuarios`.

@@ -1,8 +1,18 @@
-"""Configuracao do Desktop a partir de variaveis de ambiente (.env)."""
+"""Configuracao do Desktop a partir de variaveis de ambiente e arquivos ``.env``.
+
+Onde o ``.env`` e procurado (o de baixo vence o de cima; variavel de ambiente
+do sistema vence os dois):
+
+1. ``%PROGRAMDATA%\\CEOSoftware\\Roteirizacao\\.env`` — configuracao da maquina,
+   a que vale numa instalacao (o atalho do Windows nao abre na pasta do app);
+2. ``.env`` na pasta atual — desenvolvimento.
+"""
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,6 +22,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 GEOFENCE_TOLERANCIA_MIN_M = 10
 GEOFENCE_TOLERANCIA_MAX_M = 500
 GEOFENCE_TOLERANCIA_PADRAO_M = 100
+
+
+def pasta_config_maquina() -> Path | None:
+    """``%PROGRAMDATA%\\CEOSoftware\\Roteirizacao`` — vale para todos os usuarios da maquina."""
+    base = os.environ.get("PROGRAMDATA")
+    return Path(base) / "CEOSoftware" / "Roteirizacao" if base else None
+
+
+def arquivos_env() -> tuple[str, ...]:
+    """Arquivos ``.env`` em ordem crescente de prioridade (o ultimo vence)."""
+    pasta = pasta_config_maquina()
+    maquina = (str(pasta / ".env"),) if pasta else ()
+    return (*maquina, ".env")
 
 
 class Settings(BaseSettings):
@@ -30,6 +53,13 @@ class Settings(BaseSettings):
     #: arquivo pelo dialogo — isto so preenche o ponto de partida.
     pdf_output_dir: str = Field("~/Documents/Roteirizacao", alias="PDF_OUTPUT_DIR")
 
+    # Conexao com o SQL Server do ERP. Encrypt=no/TrustServerCertificate=yes e o
+    # padrao das instalacoes CEOSoftware na LAN do cliente (decisao registrada na
+    # auditoria da Fase 0); quem tiver certificado no servidor liga aqui.
+    mssql_odbc_driver: str = Field("ODBC Driver 17 for SQL Server", alias="MSSQL_ODBC_DRIVER")
+    mssql_encrypt: str = Field("no", alias="MSSQL_ENCRYPT")
+    mssql_trust_server_certificate: str = Field("yes", alias="MSSQL_TRUST_SERVER_CERTIFICATE")
+
     # Raio, em metros, dentro do qual o motorista pode marcar a entrega como
     # concluida no Mobile. Definido aqui no Desktop e enviado junto com a rota.
     #
@@ -47,4 +77,4 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return Settings(_env_file=arquivos_env())

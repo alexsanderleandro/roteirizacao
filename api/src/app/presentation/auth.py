@@ -1,4 +1,4 @@
-"""Router de autenticacao: login painel, login motorista e refresh."""
+"""Router de autenticacao: estacao do Desktop, login motorista e refresh."""
 
 from __future__ import annotations
 
@@ -6,15 +6,16 @@ import secrets
 from typing import Annotated
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
-from app.domain.enums import PerfilUsuario
+from app.core.rate_limit import limite_auth, limiter
+from app.domain.enums import PERFIL_MOTORISTA, PerfilUsuario
 from app.infrastructure.db.base import get_session
-from app.infrastructure.db.models import Motorista, UsuarioPainel
+from app.infrastructure.db.models import Motorista
 from app.infrastructure.security import (
     TOKEN_TYPE_REFRESH,
     criar_access_token,
@@ -43,25 +44,14 @@ def _emitir_token(subject: str, perfil: str) -> Token:
     )
 
 
-@router.post("/login", response_model=Token)
-def login_painel(dados: LoginRequest, session: SessionDep) -> Token:
-    """Login de operador/gerente do painel.
-
-    PROVISORIO (Fase 2): nao ha coluna de senha em ``usuario_painel`` e a
-    autenticacao real ocorre no ERP. Aqui validamos apenas que o login existe e
-    esta ativo; o fluxo ERP entra na Fase 2.
-    """
-    stmt = select(UsuarioPainel).where(UsuarioPainel.login == dados.login)
-    usuario = session.scalars(stmt).first()
-    if usuario is None or not usuario.ativo:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuario invalido ou inativo"
-        )
-    return _emitir_token(str(usuario.id), usuario.perfil.value)
+# Nao ha login de pessoa do painel aqui: quem valida a pessoa e o ERP do cliente,
+# que a API nao alcanca. Um ``POST /auth/login`` provisorio existiu e emitia token
+# (ate ADMIN) so pelo nome de login, sem senha — removido.
 
 
 @router.post("/estacao", response_model=Token)
-def login_estacao(dados: EstacaoLoginRequest) -> Token:
+@limiter.limit(limite_auth)
+def login_estacao(request: Request, dados: EstacaoLoginRequest) -> Token:
     """Autentica a **instalacao** do Desktop, nao a pessoa.
 
     A pessoa e validada no ERP do cliente (cslogin.xml + tabela Usuarios); a API
@@ -103,7 +93,8 @@ def login_estacao(dados: EstacaoLoginRequest) -> Token:
 
 
 @router.post("/motorista/login", response_model=Token)
-def login_motorista(dados: LoginRequest, session: SessionDep) -> Token:
+@limiter.limit(limite_auth)
+def login_motorista(request: Request, dados: LoginRequest, session: SessionDep) -> Token:
     """Login do app do motorista: valida login + senha_hash (bcrypt)."""
     if not dados.senha:
         raise HTTPException(
@@ -120,11 +111,12 @@ def login_motorista(dados: LoginRequest, session: SessionDep) -> Token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciais invalidas"
         )
-    return _emitir_token(str(motorista.id), "MOTORISTA")
+    return _emitir_token(str(motorista.id), PERFIL_MOTORISTA)
 
 
 @router.post("/refresh", response_model=Token)
-def refresh(dados: RefreshRequest) -> Token:
+@limiter.limit(limite_auth)
+def refresh(request: Request, dados: RefreshRequest) -> Token:
     """Troca um refresh token valido por um novo par access+refresh."""
     try:
         payload = decodificar_token(dados.refresh_token)

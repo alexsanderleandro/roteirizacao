@@ -1,4 +1,5 @@
-"""Janela principal: assistente base → login → empresas → transportador → cargas.
+"""Janela principal: assistente base → login → empresas → transportador → cargas →
+montagem → fechamento.
 
 A janela é a única que conhece a ordem das etapas. Cada página emite ``avancou``
 ou ``voltou`` e não sabe quem vem depois — trocar a ordem, ou inserir uma etapa,
@@ -250,6 +251,7 @@ class JanelaPrincipal(QMainWindow):
         self._ir_para(_CARGAS)
 
     def _carga_escolhida(self, carga) -> None:
+        self.state.carga = carga
         self.pagina_montagem.definir_carga(carga)
         self._ir_para(_MONTAGEM)
 

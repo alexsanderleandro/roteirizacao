@@ -35,10 +35,10 @@ def pasta_logs() -> Path:
 
 
 def configure_logging(level: str = "INFO") -> None:
-    """Configura structlog com saida no console e em arquivo rotativo.
+    """Configura structlog com saida em arquivo rotativo e, havendo console, no console.
 
-    Sem cor no arquivo (os codigos ANSI do ``ConsoleRenderer`` viram ruido
-    ilegivel num editor de texto); o console mantem highlight.
+    Sem cor: a mesma mensagem renderizada vai para os dois destinos, e codigos
+    ANSI viram ruido ilegivel quando o arquivo e aberto num editor de texto.
     """
     nivel = getattr(logging, level.upper(), logging.INFO)
 
@@ -49,12 +49,18 @@ def configure_logging(level: str = "INFO") -> None:
         encoding="utf-8",
     )
     handler_arquivo.setFormatter(logging.Formatter("%(message)s"))
-    handler_console = logging.StreamHandler(sys.stderr)
-    handler_console.setFormatter(logging.Formatter("%(message)s"))
+    handlers: list[logging.Handler] = [handler_arquivo]
+
+    # Executavel sem console (pythonw, build "windowed" do PyInstaller): ali
+    # ``sys.stderr`` e None, e um StreamHandler sobre ele derrubaria o app no boot.
+    if sys.stderr is not None:
+        handler_console = logging.StreamHandler(sys.stderr)
+        handler_console.setFormatter(logging.Formatter("%(message)s"))
+        handlers.insert(0, handler_console)
 
     raiz_logging = logging.getLogger()
     raiz_logging.setLevel(nivel)
-    raiz_logging.handlers = [handler_console, handler_arquivo]
+    raiz_logging.handlers = handlers
 
     structlog.configure(
         processors=[
@@ -63,7 +69,7 @@ def configure_logging(level: str = "INFO") -> None:
             structlog.processors.TimeStamper(fmt="iso"),
             structlog.processors.StackInfoRenderer(),
             structlog.processors.format_exc_info,
-            structlog.dev.ConsoleRenderer(colors=sys.stderr.isatty()),
+            structlog.dev.ConsoleRenderer(colors=False),
         ],
         # LoggerFactory (em vez do PrintLogger padrao, que so escreve no stdout):
         # delega a mensagem ja renderizada para o logging padrao, que e quem

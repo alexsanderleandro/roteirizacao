@@ -1,1 +1,1 @@
-"""Casos de uso do Desktop: montar rota, otimizar, gerar PDF, autenticar. (Fase 2+)"""
+"""Casos de uso do Desktop: autenticar, selecionar a carga, montar a rota e o payload."""

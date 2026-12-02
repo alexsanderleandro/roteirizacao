@@ -10,18 +10,15 @@ para nao vazar estado entre tenants (cada login monta seu proprio DBConfig).
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote_plus
 
 import pyodbc
 
-DEFAULT_DRIVER = os.getenv("MSSQL_ODBC_DRIVER", "ODBC Driver 17 for SQL Server")
-DEFAULT_TRUST_CERT = os.getenv("MSSQL_TRUST_SERVER_CERTIFICATE", "yes")
-DEFAULT_ENCRYPT = os.getenv("MSSQL_ENCRYPT", "no")
+from app.core.config import get_settings
 
 
 @dataclass(frozen=True)
@@ -33,9 +30,14 @@ class DBConfig:
     auth: str = "trusted"  # "trusted" (Windows Auth) | "sql" (SQL Login)
     username: str | None = None
     password: str | None = None
-    driver: str = DEFAULT_DRIVER
-    encrypt: str = DEFAULT_ENCRYPT
-    trust_server_certificate: str = DEFAULT_TRUST_CERT
+    # Lidos do Settings na criacao (e nao com os.getenv no import): assim valem
+    # tambem quando estao no .env, que o pydantic-settings nao exporta para o
+    # ambiente do processo.
+    driver: str = field(default_factory=lambda: get_settings().mssql_odbc_driver)
+    encrypt: str = field(default_factory=lambda: get_settings().mssql_encrypt)
+    trust_server_certificate: str = field(
+        default_factory=lambda: get_settings().mssql_trust_server_certificate
+    )
     timeout_seconds: int = 10
 
 

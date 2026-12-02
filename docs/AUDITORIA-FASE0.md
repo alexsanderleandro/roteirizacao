@@ -51,7 +51,7 @@ Arquivo: [desktop/src/app/infrastructure/auth/erp_connection.py:181](desktop/src
 
 **Sobre o nome da coluna — validado contra o ERP real:** a coluna é **`InativoSN`** (`bit`).
 O `docs/ARQUITETURA.md` estava certo; o código **e o legado**
-[authentication.py:285](authentication.py#L285) usavam `InativosN`, que não existe.
+[authentication.py:285](legado/authentication.py#L285) usavam `InativosN`, que não existe.
 
 Isso interagia de forma perigosa com o bug acima: o `SELECT` falhava com "Invalid column name",
 o `pyodbc.Error` era engolido, `row` virava `None` e o código caía no retorno genérico — ou seja,

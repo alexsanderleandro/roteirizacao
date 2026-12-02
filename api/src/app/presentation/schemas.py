@@ -7,7 +7,7 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.enums import OrigemEvento, StatusEntrega, StatusRota
+from app.domain.enums import StatusEntrega, StatusRota
 
 # --------------------------------------------------------------------------- #
 # Auth
@@ -141,11 +141,12 @@ class EntregaRead(BaseModel):
 
 
 class EntregaStatusUpdate(BaseModel):
+    """A ``origem`` do evento nao vem daqui: a API deriva do perfil do token."""
+
     status: StatusEntrega
     latitude: float | None = None
     longitude: float | None = None
     observacao: str | None = None
-    origem: OrigemEvento = OrigemEvento.MOBILE
 
 
 # --------------------------------------------------------------------------- #

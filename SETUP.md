@@ -1,6 +1,6 @@
-# Setup — Fase 0
+# Setup
 
-Esqueleto dos três projetos + infra. Pré-requisitos por projeto abaixo.
+Pré-requisitos e comandos para rodar cada projeto localmente.
 
 ## Banco central (Neon)
 

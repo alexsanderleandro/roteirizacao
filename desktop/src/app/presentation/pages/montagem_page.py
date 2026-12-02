@@ -7,8 +7,8 @@ base, isso acontece em 58% das cargas.
 Parada com NFe pendente fica bloqueada e nao entra na rota; a rota sai com as
 liberadas, avisando quantas ficaram de fora.
 
-Usa ``QListWidget`` com widget proprio por item de proposito: e o widget que na
-rodada seguinte ganha reordenacao por arraste com ``InternalMove``.
+Usa ``QListWidget`` com widget proprio por item de proposito: e o que permite a
+reordenacao por arraste com ``InternalMove``.
 """
 
 from __future__ import annotations

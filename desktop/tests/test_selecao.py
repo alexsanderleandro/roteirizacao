@@ -11,6 +11,7 @@ import pytest
 
 from app.application.models import (
     AuthenticatedUser,
+    CargaRef,
     CompanyRef,
     ErpConnectionRef,
     LoginSession,
@@ -156,3 +157,37 @@ def test_trocar_empresas_invalida_transportador() -> None:
     estado.limpar_a_partir_de_empresas()
 
     assert estado.transportador is None
+
+
+def test_trocar_empresas_invalida_carga() -> None:
+    estado = _estado(CompanyRef(code="1", name="Matriz"))
+    estado.carga = CargaRef(cod_empresa=1, cod_carga=10, placa="ABC1D23")
+
+    estado.limpar_a_partir_de_empresas()
+
+    assert estado.carga is None
+
+
+def test_empresa_da_carga_e_a_dona_da_carga_nao_a_primeira_marcada() -> None:
+    """Com varias empresas marcadas, a rota vai para o tenant da empresa da carga."""
+    matriz = CompanyRef(code="1", name="Matriz")
+    filial = CompanyRef(code=" 3 ", name="Filial 01")
+    estado = _estado(matriz, filial)
+    estado.carga = CargaRef(cod_empresa=3, cod_carga=10, placa="ABC1D23")
+
+    assert estado.empresa_da_carga() is filial
+
+
+def test_empresa_da_carga_exige_carga() -> None:
+    estado = _estado(CompanyRef(code="1", name="Matriz"))
+
+    with pytest.raises(SelecaoError, match="Nenhuma carga"):
+        estado.empresa_da_carga()
+
+
+def test_empresa_da_carga_fora_das_marcadas_e_erro() -> None:
+    estado = _estado(CompanyRef(code="1", name="Matriz"))
+    estado.carga = CargaRef(cod_empresa=9, cod_carga=10, placa="ABC1D23")
+
+    with pytest.raises(SelecaoError, match="empresa 9"):
+        estado.empresa_da_carga()
