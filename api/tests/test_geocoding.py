@@ -130,3 +130,130 @@ def test_consulta_expoe_o_hash():
     consulta = EnderecoConsulta(endereco="RUA X", numero="10", cidade="NITEROI", uf="RJ")
 
     assert consulta.hash == hash_endereco("RUA X", "10", "", "NITEROI", "RJ")
+
+
+# ------------------------------------------------- tentativas em sequencia
+
+# Endereco real da base EMBALART que falhava: o "bairro" e uma referencia.
+_PIRAUBA = EnderecoConsulta(
+    endereco="Avenida Darci Prata",
+    numero="10133",
+    bairro="RODOVIA, DEPOIS DO POSTO, TREVO 100M",
+    cidade="Pirauba",
+    uf="MG",
+    cep="36170000",
+)
+
+
+def test_tentativas_vao_do_completo_ao_municipio() -> None:
+    tentativas = _PIRAUBA.tentativas()
+
+    assert [t.nome for t in tentativas] == [
+        "completo",
+        "sem_bairro",
+        "sem_numero",
+        "cep",
+        "municipio",
+    ]
+    assert tentativas[1].parametros == {"q": "Avenida Darci Prata, 10133, Pirauba, MG"}
+    assert tentativas[2].parametros == {"q": "Avenida Darci Prata, Pirauba, MG"}
+    assert tentativas[3].parametros == {"postalcode": "36170-000", "country": "Brasil"}
+    assert [t.teto for t in tentativas] == ["EXATO", "EXATO", "RUA", "CEP", "MUNICIPIO"]
+
+
+def test_degraus_repetidos_sao_pulados() -> None:
+    consulta = EnderecoConsulta(endereco="ROD BR 040", numero="S/N", cidade="Areal", uf="RJ")
+
+    assert [t.nome for t in consulta.tentativas()] == ["completo", "municipio"]
+
+
+class _BancoFalso:
+    """Engole o INSERT do cache e lembra o que foi gravado."""
+
+    def __init__(self) -> None:
+        self.gravados: list[dict] = []
+
+    def execute(self, _sql, parametros=None):
+        self.gravados.append(parametros or {})
+
+    def commit(self) -> None:
+        pass
+
+
+def _servico(respostas: list, monkeypatch: pytest.MonkeyPatch):
+    """Servico com o Nominatim trocado por ``respostas`` (uma por chamada)."""
+    import app.domain.geocoding as geocoding
+
+    monkeypatch.setattr(geocoding, "INTERVALO_MINIMO_S", 0)
+    banco = _BancoFalso()
+    servico = geocoding.GeocodingService(banco)  # type: ignore[arg-type]
+    chamadas: list[dict] = []
+
+    async def falso_get(parametros, _cabecalhos):
+        chamadas.append(parametros)
+        resposta = respostas[len(chamadas) - 1]
+        if isinstance(resposta, Exception):
+            raise resposta
+        return resposta
+
+    servico._get = falso_get  # type: ignore[method-assign]
+    return servico, banco, chamadas
+
+
+def _rodar(servico, consulta: EnderecoConsulta):
+    import asyncio
+
+    return asyncio.run(servico._consultar_nominatim(consulta))
+
+
+def test_para_na_primeira_tentativa_que_acha(monkeypatch: pytest.MonkeyPatch) -> None:
+    rua = {"lat": "-21.28", "lon": "-42.92", "addresstype": "road"}
+    servico, banco, chamadas = _servico([[], [rua]], monkeypatch)
+
+    resultado = _rodar(servico, _PIRAUBA)
+
+    assert len(chamadas) == 2
+    assert chamadas[1]["q"] == "Avenida Darci Prata, 10133, Pirauba, MG"
+    assert chamadas[1]["countrycodes"] == "br"
+    assert resultado.accuracy == "RUA"
+    assert resultado.utilizavel
+    assert banco.gravados[0]["accuracy"] == "RUA"
+
+
+def test_teto_impede_precisao_falsa(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Achar algo "exato" buscando sem o numero nao e exato."""
+    loja = {"lat": "-21.28", "lon": "-42.92", "addresstype": "shop"}
+    servico, _, _ = _servico([[], [], [loja]], monkeypatch)
+
+    assert _rodar(servico, _PIRAUBA).accuracy == "RUA"
+
+
+def test_so_o_municipio_continua_bloqueando(monkeypatch: pytest.MonkeyPatch) -> None:
+    cidade = {"lat": "-21.28", "lon": "-42.92", "addresstype": "town"}
+    servico, _, chamadas = _servico([[], [], [], [], [cidade]], monkeypatch)
+
+    resultado = _rodar(servico, _PIRAUBA)
+
+    assert chamadas[-1]["q"] == "Pirauba, MG"
+    assert resultado.accuracy == "MUNICIPIO"
+    assert not resultado.utilizavel
+
+
+def test_nada_encontrado_falha_sem_gravar(monkeypatch: pytest.MonkeyPatch) -> None:
+    servico, banco, chamadas = _servico([[]] * 5, monkeypatch)
+
+    resultado = _rodar(servico, _PIRAUBA)
+
+    assert len(chamadas) == 5
+    assert resultado.accuracy == "FALHOU"
+    assert banco.gravados == []
+
+
+def test_erro_de_rede_nao_continua_nem_grava(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    servico, banco, chamadas = _servico([httpx.ConnectError("fora")], monkeypatch)
+
+    assert _rodar(servico, _PIRAUBA).accuracy == "FALHOU"
+    assert len(chamadas) == 1
+    assert banco.gravados == []

@@ -14,6 +14,13 @@ ajuste manual de um operador valer para todas as estacoes e rotas futuras.
 Por isso ``RUA`` foi acrescentado ao enum ``geo_accuracy`` (migracao 0002) e o
 ajuste manual do pino deixou de ser excecao para virar parte do fluxo normal.
 
+**Tentativas em sequencia.** Uma busca so desistia de enderecos que o ERP grava
+com "sujeira" — na base EMBALART o bairro "RODOVIA, DEPOIS DO POSTO, TREVO 100M"
+fazia o Nominatim nao achar nada. Agora, se a busca completa falha, tenta-se sem
+o bairro, sem o numero, pelo CEP e, por ultimo, so pelo municipio. Cada degrau
+limita a precisao que pode declarar (ver ``Tentativa.teto``): achar a rua sem o
+numero nunca vira ``EXATO``, e o municipio continua bloqueando a rota.
+
 .. important::
    O ajuste manual (``MANUAL``) **nunca** e sobrescrito por consulta automatica.
    E o unico dado confiavel que temos, e joga-lo fora seria perder trabalho
@@ -66,6 +73,25 @@ PRECISAO_POR_TIPO = {
 #: Precisoes que nao servem para guiar o motorista ate a porta.
 PRECISOES_INSERVIVEIS = frozenset({"MUNICIPIO", "FALHOU"})
 
+#: Da melhor para a pior. Usada para aplicar o teto de cada tentativa.
+_ORDEM_PRECISAO = ("EXATO", "RUA", "CEP", "MUNICIPIO")
+
+
+def _limitar(accuracy: str, teto: str) -> str:
+    """A pior entre a precisao devolvida e o teto da tentativa."""
+    if accuracy not in _ORDEM_PRECISAO:
+        return accuracy
+    return max(accuracy, teto, key=_ORDEM_PRECISAO.index)
+
+
+@dataclass(frozen=True)
+class Tentativa:
+    """Uma busca no Nominatim e a melhor precisao que ela pode declarar."""
+
+    nome: str
+    parametros: dict[str, str]
+    teto: str = "EXATO"
+
 
 @dataclass(frozen=True)
 class EnderecoConsulta:
@@ -96,6 +122,38 @@ class EnderecoConsulta:
             self.uf,
         ]
         return ", ".join(p.strip() for p in partes if (p or "").strip())
+
+    def tentativas(self) -> list[Tentativa]:
+        """Buscas em ordem, da mais completa para a mais generica.
+
+        Degraus que repetiriam a anterior (sem bairro, sem numero, sem CEP) sao
+        pulados — cada um custa ~1 s pela politica do Nominatim.
+        """
+        numero = normalizar_numero(self.numero)
+        tem_numero = bool(numero) and numero != "SN"
+        rua_numero = f"{self.endereco}, {numero}" if tem_numero else self.endereco
+        cidade_uf = [self.cidade, self.uf]
+
+        lista = [Tentativa("completo", {"q": self.texto_para_busca()})]
+        if (self.bairro or "").strip():
+            lista.append(Tentativa("sem_bairro", {"q": _juntar([rua_numero, *cidade_uf])}))
+        if tem_numero:
+            lista.append(
+                Tentativa("sem_numero", {"q": _juntar([self.endereco, *cidade_uf])}, "RUA")
+            )
+        cep = "".join(c for c in (self.cep or "") if c.isdigit())
+        if len(cep) == 8:
+            lista.append(
+                Tentativa("cep", {"postalcode": f"{cep[:5]}-{cep[5:]}", "country": "Brasil"}, "CEP")
+            )
+        if (self.cidade or "").strip():
+            lista.append(Tentativa("municipio", {"q": _juntar(cidade_uf)}, "MUNICIPIO"))
+        # Sem endereco algum, nao ha o que buscar.
+        return [t for t in lista if any(v.strip() for v in t.parametros.values())]
+
+
+def _juntar(partes: list[str]) -> str:
+    return ", ".join(p.strip() for p in partes if (p or "").strip())
 
 
 @dataclass(frozen=True)
@@ -268,34 +326,42 @@ class GeocodingService:
     # --------------------------------------------------------- nominatim
 
     async def _consultar_nominatim(self, consulta: EnderecoConsulta) -> ResultadoGeocode:
-        await self._respeitar_limite()
-        parametros = {
-            "q": consulta.texto_para_busca(),
-            "format": "json",
-            "limit": 1,
-            "addressdetails": 1,
-        }
+        """Percorre as tentativas e para na primeira que achar algo."""
         cabecalhos = {"User-Agent": self._settings.nominatim_user_agent}
+        falhou = ResultadoGeocode(consulta.hash, None, None, "FALHOU", "nominatim", False)
 
-        try:
-            dados = await self._get(parametros, cabecalhos)
-        except (httpx.HTTPError, ValueError) as exc:
-            # Falha de rede NAO entra no cache: seria gravar um erro transitorio
-            # como se fosse a verdade do endereco, e o cache e permanente.
-            log.warning("geocode.falhou", erro=str(exc), endereco=parametros["q"])
-            return ResultadoGeocode(consulta.hash, None, None, "FALHOU", "nominatim", False)
+        for tentativa in consulta.tentativas():
+            await self._respeitar_limite()
+            parametros: dict[str, str | int] = {
+                **tentativa.parametros,
+                "format": "json",
+                "limit": 1,
+                "addressdetails": 1,
+                "countrycodes": "br",
+            }
+            try:
+                dados = await self._get(parametros, cabecalhos)
+            except (httpx.HTTPError, ValueError) as exc:
+                # Falha de rede NAO entra no cache: seria gravar um erro transitorio
+                # como se fosse a verdade do endereco, e o cache e permanente. Nem
+                # adianta seguir tentando com o servico fora.
+                log.warning("geocode.falhou", erro=str(exc), tentativa=tentativa.nome)
+                return falhou
 
-        if not dados:
-            log.info("geocode.nao_encontrado", endereco=parametros["q"])
-            return ResultadoGeocode(consulta.hash, None, None, "FALHOU", "nominatim", False)
+            if not dados:
+                log.info("geocode.nao_encontrado", tentativa=tentativa.nome)
+                continue
 
-        primeiro = dados[0]
-        lat, lon = float(primeiro["lat"]), float(primeiro["lon"])
-        accuracy = precisao_de(primeiro)
-        self._gravar_no_cache(consulta, lat, lon, accuracy, "nominatim")
-        return ResultadoGeocode(consulta.hash, lat, lon, accuracy, "nominatim", False)
+            primeiro = dados[0]
+            lat, lon = float(primeiro["lat"]), float(primeiro["lon"])
+            accuracy = _limitar(precisao_de(primeiro), tentativa.teto)
+            log.info("geocode.encontrado", tentativa=tentativa.nome, accuracy=accuracy)
+            self._gravar_no_cache(consulta, lat, lon, accuracy, "nominatim")
+            return ResultadoGeocode(consulta.hash, lat, lon, accuracy, "nominatim", False)
 
-    async def _get(self, parametros: dict, cabecalhos: dict) -> list:
+        return falhou
+
+    async def _get(self, parametros: dict[str, str | int], cabecalhos: dict) -> list:
         url = f"{self._settings.nominatim_base_url.rstrip('/')}/search"
         if self._cliente is not None:
             resposta = await self._cliente.get(url, params=parametros, headers=cabecalhos)
@@ -317,6 +383,7 @@ __all__ = [
     "PRECISAO_POR_TIPO",
     "PRECISOES_INSERVIVEIS",
     "EnderecoConsulta",
+    "Tentativa",
     "GeocodingService",
     "ResultadoGeocode",
     "precisao_de",
