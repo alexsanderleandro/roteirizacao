@@ -105,7 +105,7 @@ def test_criar_rota_exige_token(cliente: TestClient) -> None:
 def test_criar_rota_nova_devolve_201(
     cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(repo, "criar_rota", lambda session, dados: (_rota_fake(), True))
+    monkeypatch.setattr(repo, "criar_rota", lambda session, dados, **_: (_rota_fake(), True))
 
     r = cliente.post("/rotas", json=_payload(), headers={"Authorization": f"Bearer {token}"})
 
@@ -120,7 +120,7 @@ def test_reenviar_a_mesma_idempotency_key_devolve_200_sem_duplicar(
     cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """O repositorio decide 'ja existe' (criada=False); o router so reflete no status."""
-    monkeypatch.setattr(repo, "criar_rota", lambda session, dados: (_rota_fake(), False))
+    monkeypatch.setattr(repo, "criar_rota", lambda session, dados, **_: (_rota_fake(), False))
 
     r = cliente.post("/rotas", json=_payload(), headers={"Authorization": f"Bearer {token}"})
 
@@ -134,7 +134,7 @@ def test_reenvio_devolve_o_mesmo_codigo_do_qr(
     """Retry apos timeout: o manifesto impresso com a 1a resposta continua valendo."""
     vigente = SimpleNamespace(id=uuid.uuid4(), expira_em=EXPIRA)
     monkeypatch.setattr(repo_motorista, "acesso_vigente", lambda _s, _r: vigente)
-    monkeypatch.setattr(repo, "criar_rota", lambda session, dados: (_rota_fake(), False))
+    monkeypatch.setattr(repo, "criar_rota", lambda session, dados, **_: (_rota_fake(), False))
 
     r = cliente.post("/rotas", json=_payload(), headers={"Authorization": f"Bearer {token}"})
 
@@ -196,7 +196,9 @@ def test_criar_rota_em_tenant_de_outro_licenciado_e_404(
 ) -> None:
     gravadas: list = []
     monkeypatch.setattr(repo, "tenant_do_licenciado", lambda _s, _t, _l: False)
-    monkeypatch.setattr(repo, "criar_rota", lambda s, d: gravadas.append(d) or (_rota_fake(), True))
+    monkeypatch.setattr(
+        repo, "criar_rota", lambda s, d, **_: gravadas.append(d) or (_rota_fake(), True)
+    )
 
     r = cliente.post("/rotas", json=_payload(), headers={"Authorization": f"Bearer {token}"})
 
@@ -245,3 +247,125 @@ def test_obter_rota_inexistente_e_404(
     r = cliente.get(f"/rotas/{uuid.uuid4()}", headers={"Authorization": f"Bearer {token}"})
 
     assert r.status_code == 404
+
+
+# ------------------------------------------- rota repetida para a mesma carga
+
+
+def _entrega_fake(status: str = "PENDENTE") -> SimpleNamespace:
+    return SimpleNamespace(status=status)
+
+
+def test_substituir_rota_nao_iniciada_cancela_junto(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch, licenciado_teste
+) -> None:
+    antiga = _rota_fake(
+        tenant=SimpleNamespace(licenciado_id=licenciado_teste), entregas=[_entrega_fake()]
+    )
+    monkeypatch.setattr(repo, "obter_rota", lambda session, rota_id: antiga)
+    recebido: dict = {}
+
+    def _criar(session, dados, **kw):
+        recebido.update(kw)
+        return _rota_fake(), True
+
+    monkeypatch.setattr(repo, "criar_rota", _criar)
+
+    r = cliente.post(
+        "/rotas",
+        json=_payload(substitui=[str(antiga.id)]),
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201
+    assert recebido["substituir"] == [antiga]
+
+
+def test_substituir_rota_ja_iniciada_e_409_e_nada_e_gravado(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch, licenciado_teste
+) -> None:
+    antiga = _rota_fake(
+        codigo=15,
+        tenant=SimpleNamespace(licenciado_id=licenciado_teste),
+        entregas=[_entrega_fake("CONCLUIDA"), _entrega_fake()],
+    )
+    monkeypatch.setattr(repo, "obter_rota", lambda session, rota_id: antiga)
+    gravadas: list = []
+    monkeypatch.setattr(repo, "criar_rota", lambda s, d, **_: gravadas.append(d))
+
+    r = cliente.post(
+        "/rotas",
+        json=_payload(substitui=[str(antiga.id)]),
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 409
+    assert "rota 15" in r.json()["detail"].lower()
+    assert gravadas == []
+
+
+def test_substituir_rota_de_outro_licenciado_e_404(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alheia = _rota_fake(tenant=SimpleNamespace(licenciado_id=uuid.uuid4()))
+    monkeypatch.setattr(repo, "obter_rota", lambda session, rota_id: alheia)
+
+    r = cliente.post(
+        "/rotas",
+        json=_payload(substitui=[str(alheia.id)]),
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 404
+
+
+def test_reenvio_com_a_antiga_ja_cancelada_nao_falha(
+    cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch, licenciado_teste
+) -> None:
+    """Retry apos timeout: a 1a tentativa ja cancelou a antiga e gravou a nova."""
+    antiga = _rota_fake(status="CANCELADA", tenant=SimpleNamespace(licenciado_id=licenciado_teste))
+    monkeypatch.setattr(repo, "obter_rota", lambda session, rota_id: antiga)
+    recebido: dict = {}
+    monkeypatch.setattr(
+        repo, "criar_rota", lambda s, d, **kw: recebido.update(kw) or (_rota_fake(), False)
+    )
+
+    r = cliente.post(
+        "/rotas",
+        json=_payload(substitui=[str(antiga.id)]),
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    assert recebido["substituir"] == []
+
+
+def test_rotas_por_origem(cliente: TestClient, token: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.presentation.schemas import OrigemRota
+
+    rota = _rota_fake(codigo=15, entregas=[_entrega_fake("EM_ANDAMENTO")])
+    chamadas: list = []
+
+    def _consultar(session, **kw):
+        chamadas.append(kw)
+        return [(OrigemRota(cod_empresa=1, cod_carga=7413), [rota])]
+
+    monkeypatch.setattr(repo, "rotas_por_origem", _consultar)
+
+    r = cliente.post(
+        "/rotas/por-origem",
+        json={"banco_ref": "SRV/BANCO", "itens": [{"cod_empresa": 1, "cod_carga": 7413}]},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    (item,) = r.json()
+    assert (item["cod_carga"], item["num_pedido"]) == (7413, "")
+    assert item["rotas"][0]["codigo"] == 15
+    assert item["rotas"][0]["iniciada"] is True
+    assert chamadas[0]["banco_ref"] == "SRV/BANCO"
+
+
+def test_rotas_por_origem_exige_token(cliente: TestClient) -> None:
+    r = cliente.post("/rotas/por-origem", json={"banco_ref": "X", "itens": []})
+    assert r.status_code in (401, 403)

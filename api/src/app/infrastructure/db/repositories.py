@@ -5,12 +5,13 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.domain.enums import OrigemEvento, StatusEntrega, StatusRota
 from app.domain.motorista import raio_por_precisao
+from app.infrastructure.db import repo_motorista
 from app.infrastructure.db.models import (
     Entrega,
     EntregaStatusHist,
@@ -20,7 +21,7 @@ from app.infrastructure.db.models import (
     Rota,
     TenantOrigem,
 )
-from app.presentation.schemas import RotaCreate, TenantResolveRequest
+from app.presentation.schemas import OrigemRota, RotaCreate, TenantResolveRequest
 
 # --------------------------------------------------------------------------- #
 # Rota
@@ -28,7 +29,11 @@ from app.presentation.schemas import RotaCreate, TenantResolveRequest
 
 
 def criar_rota(
-    session: Session, dados: RotaCreate, criado_por: uuid.UUID | None = None
+    session: Session,
+    dados: RotaCreate,
+    criado_por: uuid.UUID | None = None,
+    *,
+    substituir: list[Rota] | None = None,
 ) -> tuple[Rota, bool]:
     """Cria a rota com suas entregas (snapshot) em uma unica transacao.
 
@@ -39,11 +44,18 @@ def criar_rota(
     ja gravada — reenvio apos timeout, por exemplo — a rota existente e
     devolvida com ``criada=False`` em vez de duplicar (mesmo padrao de
     ``resolver_tenant``: idempotente, tolerante a corrida entre duas estacoes).
+
+    ``substituir``: rotas antigas (ja validadas pelo router) canceladas no mesmo
+    commit da nova — ou as duas coisas acontecem, ou nenhuma.
     """
     if dados.idempotency_key is not None:
         existente = session.scalars(consulta_rota_repetida(dados)).first()
         if existente is not None:
             return existente, False
+
+    for antiga in substituir or []:
+        antiga.status = StatusRota.CANCELADA
+        repo_motorista.revogar_acessos(session, antiga.id)
 
     rota = Rota(
         tenant_id=dados.tenant_id,
@@ -113,6 +125,70 @@ def consulta_rota_repetida(dados: RotaCreate) -> Select[Rota]:
         .options(selectinload(Rota.entregas))
         .where(Rota.idempotency_key == dados.idempotency_key, Rota.tenant_id == dados.tenant_id)
     )
+
+
+def rota_iniciada(rota: Rota) -> bool:
+    """A rota ja saiu do escritorio: em andamento, concluida ou com entrega mexida."""
+    if rota.status in (StatusRota.EM_ANDAMENTO, StatusRota.CONCLUIDA):
+        return True
+    return any(e.status != StatusEntrega.PENDENTE for e in rota.entregas)
+
+
+def rotas_por_origem(
+    session: Session, *, licenciado_id: uuid.UUID, banco_ref: str, itens: list[OrigemRota]
+) -> list[tuple[OrigemRota, list[Rota]]]:
+    """Para cada carga/pedido, as rotas nao canceladas que tem entrega dele.
+
+    Pedido sem carga e casado por (empresa, pedido) com ``cod_carga`` 0 ou nulo;
+    carga, por (empresa, carga). Itens sem rota ficam de fora da resposta.
+    """
+    if not itens:
+        return []
+    empresas = {i.cod_empresa for i in itens}
+    cargas = {i.cod_carga for i in itens if i.cod_carga}
+    pedidos = {i.num_pedido for i in itens if not i.cod_carga and i.num_pedido}
+    filtros = []
+    if cargas:
+        filtros.append(Entrega.cod_carga.in_(cargas))
+    if pedidos:
+        filtros.append(Entrega.num_pedido.in_(pedidos))
+    if not filtros:
+        return []
+
+    linhas = session.execute(
+        select(Rota, Entrega.cod_empresa, Entrega.cod_carga, Entrega.num_pedido)
+        .join(Entrega, Entrega.rota_id == Rota.id)
+        .join(TenantOrigem, Rota.tenant_id == TenantOrigem.id)
+        .options(selectinload(Rota.entregas))
+        .where(
+            TenantOrigem.licenciado_id == licenciado_id,
+            TenantOrigem.banco_ref == banco_ref,
+            Rota.status != StatusRota.CANCELADA,
+            Entrega.cod_empresa.in_(empresas),
+            or_(*filtros),
+        )
+        .order_by(Rota.criado_em.desc())
+    ).all()
+
+    por_carga: dict[tuple[int, int], dict[uuid.UUID, Rota]] = {}
+    por_pedido: dict[tuple[int, str], dict[uuid.UUID, Rota]] = {}
+    for rota, empresa, carga, pedido in linhas:
+        if empresa is None:  # filtrado pelo IN acima; so para o verificador de tipos
+            continue
+        if carga:
+            por_carga.setdefault((empresa, carga), {})[rota.id] = rota
+        elif pedido:
+            por_pedido.setdefault((empresa, pedido), {})[rota.id] = rota
+
+    resultado: list[tuple[OrigemRota, list[Rota]]] = []
+    for item in itens:
+        if item.cod_carga:
+            achadas = por_carga.get((item.cod_empresa, item.cod_carga), {})
+        else:
+            achadas = por_pedido.get((item.cod_empresa, item.num_pedido), {})
+        if achadas:
+            resultado.append((item, list(achadas.values())))
+    return resultado
 
 
 def listar_rotas(
