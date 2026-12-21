@@ -2,7 +2,7 @@
 # Imagem da API Central. Construida no CI e pelo Render a partir de api/.
 
 # ---------- build: resolve as dependencias exatamente como no uv.lock ----------
-FROM python:3.13-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.4 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -16,7 +16,7 @@ COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
 # ---------- runtime: so o virtualenv, sem uv nem codigo-fonte solto ----------
-FROM python:3.13-slim
+FROM python:3.15-slim
 RUN useradd --create-home --uid 10001 app
 WORKDIR /app
 COPY --from=build --chown=app:app /app/.venv /app/.venv
